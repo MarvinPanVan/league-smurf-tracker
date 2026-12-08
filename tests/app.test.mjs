@@ -1275,7 +1275,8 @@ test("a levelling account shows its way to ranked, and says when it is ready", (
   assert.deepEqual([...track.querySelectorAll(".lvt-bar b")].map(b => parseFloat(b.style.left)), [33.3, 66.7], "ticks at 10 and 20");
   assert.deepEqual([...track.querySelectorAll(".lvt-ax span")].map(x => x.textContent), ["1", "10", "20", "30"]);
   assert.equal(track.querySelector(".lvt-bar").getAttribute("aria-label"), "Level 24 of 30");
-  assert.ok(card("lv30").querySelector(".ready"), "level 30 and unranked: ready");
+  // with no Champions owned written down it can only say what else ranked needs
+  assert.equal(card("lv30").querySelector(".ready-q").textContent, "Ready if 20 champions owned", "level 30 and unranked");
   assert.equal(card("lv30").querySelector(".lvt"), null, "no track once it is there");
   const search = q => { const el = win.document.getElementById("tSearch"); el.value = q; el.dispatchEvent(new win.Event("input", { bubbles: true })); };
   search("is:ready");
@@ -10840,7 +10841,8 @@ test("after New season a card says it is not placed yet, with last season's rank
   assert.deepEqual([...doc.querySelectorAll("#grid .card")].map(c => c.dataset.id), ["fresh"], "Unranked counts and filters the same one");
   rib.querySelector('[data-tier="UNRANKED"]').click();
   // Ready for ranked is a fresh account's, and so is the levelling view
-  assert.ok(card("fresh").querySelector(".ready"), "the level-31 account that never had a rank is still Ready for ranked");
+  // no Champions owned written down, so the conditional form of it
+  assert.ok(card("fresh").querySelector(".ready-q"), "the level-31 account that never had a rank is still Ready for ranked");
   assert.equal(appGet(win, 'filtered().filter(a => isReadyForRanked(a)).map(a => a.id).join()'), "fresh");
   // search, the list and its groups say the same
   runScript(win, 'ui.search = "is:unplaced"; render()');
@@ -12190,6 +12192,26 @@ test("This week counts only change it can place in the week, and says what it le
   assert.match(el.textContent, /since \d{1,2} [A-Z][a-z]{2}$/, "since the reading before, not \"today\"");
   el.innerHTML = win.lpChangeHTML(appGet(win, "accounts.find(a => a.id === 'mixed')"));
   assert.match(el.textContent, /today$/, "readings a day apart still say when");
+});
+
+// A level 30 account with 8 champions owned said "Ready for ranked". Ranked needs 20
+// owned (and 10 Swiftplay or Normal Draft games), and the app has a Champions owned field.
+test("Ready for ranked counts the champions owned, and says so when it doesn't know", async () => {
+  const acc = (id, owned) => ({ id, region: "EUW", gameName: id, tagLine: "1", status: "active", tags: [], history: [],
+    ...(owned == null ? {} : { info: { owned } }),
+    stats: { found: true, tier: "UNRANKED", level: 30, wins: 0, losses: 0, updatedAt: Date.now() } });
+  const win = bootApp([acc("eight", 8), acc("plenty", 25), acc("unknown", null), acc("nineteen", 19)]);
+  const badge = id => win.document.querySelector(`.card[data-id="${id}"] .wl`).textContent.trim();
+  assert.equal(badge("eight"), "Level 30 · 12 champions to go");
+  assert.equal(badge("nineteen"), "Level 30 · 1 champion to go");
+  assert.equal(badge("plenty"), "Ready for ranked");
+  assert.equal(badge("unknown"), "Ready if 20 champions owned");
+  assert.ok(win.document.querySelector('.card[data-id="eight"] .ready-not'), "short of them: a thing to do");
+  // is:ready leaves out the ones known to be short
+  const el = win.document.getElementById("tSearch");
+  el.value = "is:ready"; el.dispatchEvent(new win.Event("input", { bubbles: true }));
+  await until(() => win.document.querySelectorAll(".card").length === 2, "is:ready to narrow");
+  assert.deepEqual([...win.document.querySelectorAll(".card")].map(c => c.dataset.id).sort(), ["plenty", "unknown"]);
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons

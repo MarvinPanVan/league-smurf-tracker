@@ -623,7 +623,22 @@ function levelTrackHTML(a){
     +`<div class="lvt-bar" role="img" aria-label="Level ${lv} of 30"><i style="width:${pct(lv)}"></i><b style="left:${pct(10)}"></b><b style="left:${pct(20)}"></b></div>`
     +`<div class="lvt-ax"><span>1</span><span style="left:${pct(10)}">10</span><span style="left:${pct(20)}">20</span><span>30</span></div></div>`;
 }
-function isReadyForRanked(a){const s=a.stats;return isLive(a)&&!!s&&s.found!==false&&!isRanked(a)&&Number(s.level)>=30&&!lastSeasonRank(a)}
+/* Ranked opens at level 30 with 20 champions owned and 10 Swiftplay or Normal Draft
+   games (Riot Support, "Unlocking game modes"). The level is read; the champions are
+   what was written under Champions owned, and a level 30 account with 8 of them
+   used to say "Ready for ranked" all the same. The games the app can't see, and an
+   account has almost always played them long before level 30. */
+function champsToRanked(a){
+  const own=Number(a.info&&a.info.owned);
+  return Number.isFinite(own)&&own>0?Math.max(0,20-own):null;  // null: not written down
+}
+function readyHTML(a){
+  const left=champsToRanked(a);
+  if(left===0)return`<span class="ready" title="Level 30 and 20 or more champions owned. Ranked also needs 10 Swiftplay or Normal Draft games, which an account has nearly always played by now.">Ready for ranked</span>`;
+  if(left)return`<span class="ready-not" title="Ranked opens at level 30 with 20 champions owned. This account has ${20-left}.">Level 30 · ${left} champion${left===1?"":"s"} to go</span>`;
+  return`<span class="ready-q" title="Ranked opens at level 30 with 20 champions owned. Add Champions owned under More details and this says which.">Ready if 20 champions owned</span>`;
+}
+function isReadyForRanked(a){const s=a.stats;return isLive(a)&&!!s&&s.found!==false&&!isRanked(a)&&Number(s.level)>=30&&!lastSeasonRank(a)&&!(champsToRanked(a)>0)}  // not known to be short of champions
 // days are floored, so 0 is "less than one left" — "~0d" read as already gone
 function decayIn(d){return d<1?"<1d":"~"+d+"d"}
 function decayRisk(a){const d=decayDays(a);return isLive(a)&&d!==null&&d<=7}
@@ -6064,7 +6079,7 @@ function cardHTML(a,i){
   else if(!hasReading(s))rankBlock=`<div class="rk c-unchecked">${noRankLabel(a)}</div>`+checkRankHTML(a);
   else if(s.found===false)rankBlock=fixIdHTML();
   else if(levelLed)rankBlock=`<div class="rk c-lvl">Level <span class="rk-lp">${esc(s.level)}</span></div>
-    ${s.level>=30?`<div class="wl"><span class="ready" title="Level 30 reached. Ranked also needs 20 champions owned, which the app cannot see.">Ready for ranked</span></div>`:""}`;
+    ${s.level>=30?`<div class="wl">${readyHTML(a)}</div>`:""}`;
   else if(prevSeason)rankBlock=`<div class="rk c-unplaced">Not placed yet this season</div><div class="wl c-lastseason">${prevSeason}</div>`;
   else if(!isRanked(a))rankBlock=`<div class="rk" style="color:${col}"><span class="rk-main"><span class="rk-t">Unranked</span></span></div>
     <div class="wl">${total>0?wlTxt+(wr!==null?` · <span class="wrv ${wr>=50?"wr-good":""}">${wr}% WR</span>${wrTr}`:""):"No ranked games found"}</div>`;

@@ -1512,6 +1512,10 @@
      so "Decay in ~7d" and "No 2-step" were two different yellows on one card */
   .d-warn{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,transparent)}
   .wl .ready{color:var(--teal-txt);font-weight:600}
+  /* short of the 20 champions ranked needs: amber, like other things to do; not
+     written down: plain, a condition rather than a promise */
+  .wl .ready-not{color:var(--warn-txt);font-weight:600}
+  .wl .ready-q{color:var(--muted)}
   /* a Riot ID op.gg doesn't know: amber like the header's warning, and the fix one click away */
   /* a check that could not reach op.gg: said on the card it happened to, beside the
      refresh that retries it; the run's banner is the one place that counts them */
