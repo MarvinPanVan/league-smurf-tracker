@@ -970,7 +970,7 @@ function savedAgain(){
   delete b.dataset.kind;b.classList.remove("show");b.textContent="";
 }
 // (this runs before $ is defined further down)
-document.getElementById("banner").addEventListener("click",e=>{if(e.target.closest("#bannerExport"))doExport()});
+document.getElementById("banner").addEventListener("click",e=>{if(e.target.closest("#bannerExport"))backupNow()});
 /* Report a change only once it is actually on disk. saveDB() answers, and it
    toasts its own "Saving failed (storage error)" — but a caller that fires its
    own "Archived" into the same toast a line later paints straight over that
@@ -1216,7 +1216,7 @@ function icon(name,cls){return `<svg class="ico${cls?" "+cls:""}" viewBox="0 0 2
    the only mark, over ten lines of plain words: two menus, two styles. */
 function setMenuItem(b,ic,label){setHTML(b,icon(ic)+`<span>${esc(label)}</span>`)}
 const MORE_MENU_ICONS={bSettings:"gear",bBulkAdd:"plus",bShare:"link",bNewSeason:"reset",bStreamer:"eyeOff",
-  bExportEnc:"lock",bExport:"download",bExportCsv:"download",bImport:"upload",bImportCsv:"upload",bDeleteAll:"trash"};
+  bExportEnc:"lock",bImport:"upload",bImportCsv:"upload",bDeleteAll:"trash"};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 // data-id and querySelector both need the id to be inert. esc() for attributes;
 // CSS.escape for selectors — a poisoned id in localStorage used to break out of
@@ -4561,7 +4561,7 @@ function renderBackupNote(){
    asks first whenever logins are in it) when there is not. */
 function wireBkNow(el){
   const bkNow=el.querySelector("#bkNow");
-  if(bkNow)bkNow.onclick=()=>{vaultPassword?doExportEnc():doExport()};
+  if(bkNow)bkNow.onclick=backupNow;
 }
 /* The figures are a grid that fits as many as it can per row, and how many there
    are depends on the vault (six to eleven). Eight at 1024px came out six and two:
@@ -7504,6 +7504,14 @@ function downloadBlob(blob,filename){
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 }
+/* What every "Back up" shortcut does: the setup step, the reminder, the iPhone note,
+   the storage banner and Ctrl K. Without a master password they all made the
+   plaintext file, though an encrypted backup can carry a password of its own. Now
+   anything private in the vault (a login, password, email or date of birth) gets
+   the encrypted backup; Riot IDs and ranks alone have nothing to hide, and back up
+   in one click. */
+function hasPrivate(){return accounts.some(a=>a.password||a.login||a.email||a.birthdate)}
+function backupNow(){return vaultPassword||hasPrivate()?doExportEnc():doExport()}
 async function doExport(){
   if(previewMode){toast("Exit preview before exporting. This is example data, not your vault");return}
   const hasSecrets=accounts.some(a=>a.password||a.login||a.email);
@@ -8219,6 +8227,7 @@ $("settings").querySelector(".stabs").addEventListener("keydown",e=>{
   e.preventDefault();settingsTab(SETTINGS_TABS[(to+SETTINGS_TABS.length)%SETTINGS_TABS.length],true);
 });
 // the backup buttons in Settings do what their twins in the ⋯ menu do
+for(const id of ["bExport","bExportCsv"])$(id).addEventListener("click",()=>setTimeout(updateBackupLast,0));
 for(const b of document.querySelectorAll("#settings [data-proxy]"))b.addEventListener("click",()=>{
   const t=$(b.dataset.proxy);if(t)t.click();setTimeout(updateBackupLast,0);
 });
@@ -8535,7 +8544,7 @@ $("bHelpClose").addEventListener("click",()=>{$("help").classList.add("hidden");
 $("bExport").addEventListener("click",doExport);
 $("iosBand").addEventListener("click",e=>{
   const b=e.target.closest("[data-ios]");if(!b)return;
-  if(b.dataset.ios==="backup"){doExport();return}
+  if(b.dataset.ios==="backup"){backupNow();return}
   cfg.iosHintSeen=true;saveCfg();renderIosBand();renderBackupNote();   // the quieter reminder takes over
 });
 $("sBackend").addEventListener("change",updateBackendStatus);
@@ -8871,7 +8880,7 @@ function palCommands(){
     {k:"password check security reused weak leak pwned",n:"Password check-up",s:"Passwords used twice, weak, or in a data leak",i:"alert",run:()=>openSettings("security")},
     {k:"newseason",n:"New season",s:"Move every ranked account's rank into Past seasons",i:"refresh",run:()=>newSeasonAll()},
     {k:"streamer",n:"Streamer mode",s:"Hide Riot IDs, logins, emails and notes on screen (H)",i:"eye",run:()=>setStreamer(!streamerOn())},
-    {k:"export backup",n:"Export backup",s:"Download the vault as JSON",i:"clipboard",run:()=>doExport()},
+    {k:"export backup",n:"Back up",s:"Download a backup, encrypted when it holds logins",i:"clipboard",run:()=>backupNow()},
     {k:"help",n:"Help",s:"How this works",i:"note",run:()=>$("bHelp").click()},
   ];
 }
@@ -9014,7 +9023,7 @@ $("setup").addEventListener("click",e=>{
   if(a==="add")openForm();
   else if(a==="check")$("bCheckAll").click();
   else if(a==="lock"){openSettings("security");setTimeout(()=>{const f=$("sVaultPass");if(f){f.scrollIntoView&&f.scrollIntoView({block:"center"});f.focus()}},60)}
-  else if(a==="backup")vaultPassword?doExportEnc():doExport();
+  else if(a==="backup")backupNow();
   else if(a==="hide"){cfg.setupHidden=true;saveCfg();renderSetup()}
 });
 $("chips").addEventListener("click",e=>{

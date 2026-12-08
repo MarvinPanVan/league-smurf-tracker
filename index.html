@@ -94,8 +94,6 @@
           <button id="bStreamer" style="justify-content:flex-start;width:100%" title="Hide Riot IDs, logins, emails and notes while you stream or share your screen (H)">Streamer mode</button>
           <div class="cm-g">Backup</div>
           <button id="bExportEnc" style="justify-content:flex-start;width:100%" title="AES-encrypted backup, opened by your master password or one you choose for it">Export encrypted backup…</button>
-          <button id="bExport" style="justify-content:flex-start;width:100%" title="Plaintext JSON, login passwords included">Export backup (JSON, plaintext)</button>
-          <button id="bExportCsv" style="justify-content:flex-start;width:100%">Export as CSV</button>
           <button id="bImport" style="justify-content:flex-start;width:100%">Import backup</button>
           <button id="bImportCsv" style="justify-content:flex-start;width:100%">Import CSV</button>
           <div style="border-top:1px solid var(--line);margin:2px 0"></div>
@@ -453,11 +451,19 @@
         <!-- the same actions as the ⋯ menu, where you would look for them in Settings -->
         <div class="bk-acts">
           <button type="button" data-proxy="bExportEnc" class="b-teal">Export encrypted backup…</button>
-          <button type="button" data-proxy="bExport">Export backup (JSON, plaintext)</button>
-          <button type="button" data-proxy="bExportCsv">Export as CSV</button>
           <button type="button" data-proxy="bImport">Import backup</button>
           <button type="button" data-proxy="bImportCsv">Import CSV</button>
         </div>
+        <!-- Plain files were two of the five buttons in the ⋯ menu, beside the encrypted
+             one. Anyone who opens them reads every login, so they wait one step down. -->
+        <details class="adv-fold bk-plain" style="margin-top:14px">
+          <summary>Unencrypted copies</summary>
+          <div class="hint" style="margin:6px 0 8px">For a spreadsheet, or another tool. Anyone who opens these files reads every login, password and email in them.</div>
+          <div class="bk-acts">
+            <button type="button" id="bExport" title="Plaintext JSON, login passwords included">Export backup (JSON, plaintext)</button>
+            <button type="button" id="bExportCsv">Export as CSV</button>
+          </div>
+        </details>
         <div class="sub-fld inline" style="padding-left:0;margin-top:16px">
           <label for="sExportDays">Remind me to export after</label>
           <input id="sExportDays" type="number" min="1" max="365" value="30" style="max-width:90px"> <span class="hint" style="margin:0">days</span>

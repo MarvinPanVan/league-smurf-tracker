@@ -2838,9 +2838,10 @@ test("Settings is five tabs, one section at a time, and a step that needs a fiel
   assert.ok(backup.contains(doc.getElementById("sExportDays")));
   assert.match(backup.textContent, /No backup made from this browser yet/);
   let exported = 0;
-  doc.getElementById("bExportCsv").addEventListener("click", () => exported++);
-  backup.querySelector('[data-proxy="bExportCsv"]').click();
+  doc.getElementById("bImportCsv").addEventListener("click", () => exported++);
+  backup.querySelector('[data-proxy="bImportCsv"]').click();
   assert.equal(exported, 1, "a backup button does what its ⋯ menu twin does");
+  assert.ok(backup.contains(doc.getElementById("bExportCsv")), "the plain exports are in here, not in the ⋯ menu");
   // the encrypted backup with no master password asks for one of its own, right there
   // (the harness answers its questions; the real window is tested on its own)
   let askedFor = null; win.ask = async o => { askedFor = o; return false; };
@@ -8866,7 +8867,13 @@ test("the ⋯ menu opens on Settings, offers the encrypted backup first, and end
   const ids = [...win.document.querySelectorAll("#moreMenu button")].map(b => b.id);
   assert.equal(ids[0], "bSettings", "Settings first");
   assert.equal(ids[ids.length - 1], "bDeleteAll", "the one that deletes everything last");
-  assert.ok(ids.indexOf("bExportEnc") < ids.indexOf("bExport"), "the safe export before the plaintext one");
+  // the plaintext exports left the menu for a fold in Settings › Backup
+  assert.ok(ids.includes("bExportEnc"), "the safe export is here");
+  assert.ok(!ids.includes("bExport") && !ids.includes("bExportCsv"), "the plaintext ones are not");
+  const fold = win.document.querySelector("#settings .bk-plain");
+  assert.ok(fold && fold.contains(win.document.getElementById("bExport")) && fold.contains(win.document.getElementById("bExportCsv")));
+  assert.equal(fold.querySelector("summary").textContent, "Unencrypted copies");
+  assert.equal(fold.open, false, "folded");
   assert.deepEqual([...win.document.querySelectorAll("#moreMenu .cm-g")].map(g => g.textContent), ["Accounts", "Backup"]);
 });
 
@@ -11002,7 +11009,7 @@ test("Settings' colour preview draws the card as it is now", () => {
 test("both ⋯ menus mark every entry, each with a mark of its own", () => {
   const win = bootApp(seededAccount()), doc = win.document;
   const head = [...doc.querySelectorAll("#moreMenu button")];
-  assert.ok(head.length >= 11);
+  assert.ok(head.length >= 9, "nine since the two plaintext exports moved to Settings › Backup");
   for (const b of head) assert.ok(b.querySelector(":scope > svg.ico") && b.querySelector(":scope > span").textContent.trim(), b.id + " has a mark and its words");
   assert.match(html, /\n  #moreMenu \.ico\{width:15px;height:15px;flex-shrink:0;color:var\(--muted\)/, "the card menu's size and colour");
   // a label that changes keeps its mark
@@ -12262,6 +12269,42 @@ test("decay: a bank nobody has seen is unknown until games fill it or the client
   await until(() => days("new") === 11 || days("new") === 12, "the typed days to count");
   assert.ok(card("new").querySelector(".d-unk") === null, "known now");
   assert.ok(get(`accounts.find(a => a.id === "new").decaySet.at`) > now - 1000);
+});
+
+// Every "Back up" shortcut (the setup step, the reminder, the iPhone note, the storage
+// banner, Ctrl K) made the plaintext file when there was no master password, though an
+// encrypted backup can carry a password of its own.
+test("Back up makes an encrypted backup when the vault holds logins, and a plain one when it holds only ranks", async () => {
+  const acc = (id, extra) => Object.assign({ id, gameName: id, tagLine: "EUW", region: "EUW", status: "active" }, extra);
+  const run = async (seed, click) => {
+    const win = bootApp(seed);
+    const asked = [], files = [];
+    win.ask = async o => { asked.push(o.title); return null; };
+    win.__files = files;
+    runScript(win, "downloadBlob = (b, n) => window.__files.push(n)");
+    click(win);
+    await tick(); await tick();
+    return { asked, files: [...files] };
+  };
+  const setupStep = win => win.document.querySelector('#setup [data-setup="backup"]').click();
+  // a password in it: the backup asks for a password of its own
+  let r = await run([acc("a", { login: "me", password: "hunter2" })], setupStep);
+  assert.deepEqual(r.asked, ["Choose a password for this backup"]);
+  assert.deepEqual(r.files, [], "no plaintext file");
+  // an email or a username alone counts too
+  r = await run([acc("a", { email: "me@x.gg" })], setupStep);
+  assert.deepEqual(r.asked, ["Choose a password for this backup"]);
+  // Riot IDs and ranks only: nothing to hide, one click
+  r = await run([acc("a")], setupStep);
+  assert.deepEqual(r.asked, [], "no question");
+  assert.match(r.files[0] || "", /^smurf-backup-plaintext-/);
+  // the same from Ctrl K
+  r = await run([acc("a", { password: "x" })], win => runScript(win, "backupNow()"));
+  assert.deepEqual(r.asked, ["Choose a password for this backup"]);
+  const win = bootApp([acc("a")]);
+  assert.match(appJs, /\{k:"export backup",n:"Back up",[^}]*run:\(\)=>backupNow\(\)\}/, "Ctrl K's Back up goes the same way");
+  assert.doesNotMatch(appJs, /vaultPassword\?doExportEnc\(\):doExport\(\)|ios==="backup"\)\{doExport\(\)|bannerExport"\)\)doExport\(\)/, "no shortcut left that picks plaintext");
+  assert.ok(win);
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons
