@@ -5203,8 +5203,10 @@ function buildSnapshot(o){
   const list=snapAccounts(o.which).slice(0,SNAP_MAX_ACC).map(a=>{
     const s=a.stats&&a.stats.found!==false?a.stats:null, x={};
     const rid=(a.gameName||"")+"#"+(a.tagLine||"");
-    x.n=(a.label||"").trim().slice(0,40)||(o.ids?rid.slice(0,40):"Account "+(++k));
-    if(o.ids&&a.label)x.i=rid.slice(0,40);
+    // a label can name its owner as surely as a Riot ID, so it can stay home too
+    const lab=o.labels===false?"":(a.label||"").trim().slice(0,40);
+    x.n=lab||(o.ids?rid.slice(0,40):"Account "+(++k));
+    if(o.ids&&lab)x.i=rid.slice(0,40);
     if(REGIONS[a.region])x.r=a.region;
     const rk=isRanked(a)?snapRank(s):null;
     if(rk){
@@ -5385,8 +5387,10 @@ window.addEventListener("hashchange",()=>{
 /* ---- the share window ---- */
 const share={which:"ranked",gen:0,url:""};
 function shareCounts(){return{ranked:snapAccounts("ranked").length,fav:snapAccounts("fav").length,sel:snapAccounts("sel").length,all:snapAccounts("all").length}}
+/* The preview turned Share away with a toast, so the one place to try it out before
+   sending your own accounts couldn't show what a recipient sees. Example data is
+   harmless to share; Preview opens the page it makes. */
 function openShare(){
-  if(previewMode){toast("Exit preview first. This is example data, not your accounts");return}
   if(!accounts.some(a=>!a.archived)){toast("Add an account first. There is nothing to share yet");return}
   closeAllPanels();
   const n=shareCounts();
@@ -5397,7 +5401,7 @@ function openShare(){
 }
 function closeShare(){share.gen++;const m=$("shareModal");if(m)m.classList.add("hidden")}
 function shareOpts(){
-  return{which:share.which,title:$("shName").value||"My League accounts",ids:$("shIds").checked,art:$("shArt").checked,
+  return{which:share.which,title:$("shName").value||"My League accounts",ids:$("shIds").checked,labels:$("shLabels").checked,art:$("shArt").checked,
     hist:$("shHist").checked,notes:$("shNotes").checked};
 }
 function renderShare(){
@@ -5418,7 +5422,7 @@ async function updateShareLink(){
   $("shSize").textContent=Math.min(count,SNAP_MAX_ACC)+" account"+(count===1?"":"s")+" · "+kb+" KB link"+(count>SNAP_MAX_ACC?" (the first "+SNAP_MAX_ACC+")":"");
 }
 $("shWhich").addEventListener("click",e=>{const b=e.target.closest("[data-which]");if(!b||b.disabled)return;share.which=b.dataset.which;renderShare()});
-for(const id of["shIds","shArt","shHist","shNotes"])$(id).addEventListener("change",updateShareLink);
+for(const id of["shIds","shLabels","shArt","shHist","shNotes"])$(id).addEventListener("change",updateShareLink);
 $("shName").addEventListener("input",updateShareLink);
 $("shCopy").addEventListener("click",async()=>{await updateShareLink();if(share.url)copyText(share.url,"Snapshot link")});
 $("shOpen").addEventListener("click",async()=>{await updateShareLink();if(share.local)window.open(share.local,"_blank","noopener")});

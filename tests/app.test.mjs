@@ -2605,14 +2605,15 @@ test("share window: from the ⋯ menu, counts per group, and Copy link puts this
   assert.equal($("shareModal").classList.contains("hidden"), true, "Escape closes it");
 });
 
-test("share window: not for example data, and not for an empty vault", () => {
+// The preview used to be turned away too; it can share its example accounts now, so
+// the recipient page can be seen before any real account goes into a link
+test("share window: not for an empty vault, and the preview can try it", () => {
   const win = bootApp();
   win.document.getElementById("bShare").click();
-  assert.equal(win.document.getElementById("shareModal").classList.contains("hidden"), true);
+  assert.equal(win.document.getElementById("shareModal").classList.contains("hidden"), true, "nothing to share yet");
   win.document.getElementById("bDemo").click();
   win.document.getElementById("bShare").click();
-  assert.equal(win.document.getElementById("shareModal").classList.contains("hidden"), true, "preview data is not yours to share");
-  assert.match(win.document.getElementById("toast").textContent, /Exit preview/);
+  assert.equal(win.document.getElementById("shareModal").classList.contains("hidden"), false, "example data is harmless to share");
 });
 
 test("On each card: any part can wait under Details, Compact is chart and stats, and 2.1's switch carries over", async () => {
@@ -12319,6 +12320,35 @@ test("Back up makes an encrypted backup when the vault holds logins, and a plain
   assert.match(appJs, /\{k:"export backup",n:"Back up",[^}]*run:\(\)=>backupNow\(\)\}/, "Ctrl K's Back up goes the same way");
   assert.doesNotMatch(appJs, /vaultPassword\?doExportEnc\(\):doExport\(\)|ios==="backup"\)\{doExport\(\)|bannerExport"\)\)doExport\(\)/, "no shortcut left that picks plaintext");
   assert.ok(win);
+});
+
+// The share window said Riot IDs off meant "your labels only, so nobody can look the
+// accounts up", though a label can name its owner as well; it didn't say the link
+// can't be taken back; and the preview refused to share, the one place to try it.
+test("sharing says what goes in the link, can leave labels out, and works in the preview", async () => {
+  const seed = [{ id: "a", label: "Marvin main", gameName: "Moonlit", tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "GOLD", division: "II", lp: 40, wins: 1, losses: 1, updatedAt: Date.now() } }];
+  const win = bootApp(seed);
+  const names = o => { win.__o = o; runScript(win, "window.__s = buildSnapshot(window.__o).a.map(x => [x.n, x.i || ''])"); return [...win.__s].map(x => [...x]); };
+  assert.deepEqual(names({ which: "all", title: "x" }), [["Marvin main", ""]], "labels go in by default");
+  assert.deepEqual(names({ which: "all", title: "x", labels: false }), [["Account 1", ""]], "or stay home");
+  assert.deepEqual(names({ which: "all", title: "x", ids: true, labels: false }), [["Moonlit#EUW", ""]], "Riot ID alone, no label beside it");
+  assert.deepEqual(names({ which: "all", title: "x", ids: true }), [["Marvin main", "Moonlit#EUW"]]);
+  runScript(win, "openShare()");
+  const doc = win.document;
+  assert.ok(!doc.getElementById("shareModal").classList.contains("hidden"));
+  assert.match(doc.querySelector("#shareModal .sh-intro").textContent, /Anyone with the link can open it, and it can't be taken back\./);
+  assert.match(doc.querySelector('label:has(#shIds)').textContent, /Off: Riot IDs are left out\. Your labels are still in it\./);
+  assert.doesNotMatch(pageHtml, /so nobody can look the accounts up/);
+  assert.equal(doc.getElementById("shLabels").checked, true);
+  doc.getElementById("shLabels").click();
+  assert.equal(appGet(win, "shareOpts().labels"), false, "the box is read");
+  // in the preview, too
+  const demo = bootApp();
+  runScript(demo, "loadDemo()");
+  runScript(demo, "openShare()");
+  assert.ok(!demo.document.getElementById("shareModal").classList.contains("hidden"), "the example accounts can be shared");
+  await until(() => /account/.test(demo.document.getElementById("shSize").textContent), "the link to be made");
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons

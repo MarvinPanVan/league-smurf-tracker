@@ -867,11 +867,13 @@
       </div>
       <div class="mdl-b"><div class="grp sh-body">
         <p class="sh-intro">A read-only page of your ranks, in one link. Nothing is uploaded: the page is stored in the link itself,
-          so it keeps showing your ranks as they are today. Logins, passwords, emails and notes are never in it.</p>
+          so it keeps showing your ranks as they are today. Logins, passwords, emails and notes are never in it.
+          Anyone with the link can open it, and it can't be taken back.</p>
         <div class="fld"><label for="shName">Title</label><input id="shName" maxlength="60" placeholder="My League accounts" autocomplete="off" data-autofocus></div>
         <div class="fld"><label id="shWhichL">Accounts</label><div class="seg sh-which" id="shWhich" role="group" aria-labelledby="shWhichL"></div></div>
         <div class="sh-opts">
-          <label class="sh-opt"><input type="checkbox" id="shIds"><span><b>Riot IDs</b><em>Off: your labels only, so nobody can look the accounts up.</em></span></label>
+          <label class="sh-opt"><input type="checkbox" id="shIds"><span><b>Riot IDs</b><em>Off: Riot IDs are left out. Your labels are still in it.</em></span></label>
+          <label class="sh-opt"><input type="checkbox" id="shLabels" checked><span><b>Your labels</b><em>Off: Account 1, Account 2…, for labels that say who you are.</em></span></label>
           <label class="sh-opt"><input type="checkbox" id="shArt" checked><span><b>Champion art</b><em>Each card's art, as a banner.</em></span></label>
           <label class="sh-opt"><input type="checkbox" id="shHist" checked><span><b>LP history</b><em>The climb as a line on each card.</em></span></label>
           <label class="sh-opt"><input type="checkbox" id="shNotes"><span><b>Honor &amp; skins</b><em>From the note fields only, never the notes themselves.</em></span></label>
