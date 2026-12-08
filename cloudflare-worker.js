@@ -607,6 +607,21 @@ const DIV_MAP = { "1": "I", "2": "II", "3": "III", "4": "IV" };
 const LP_NUM = String.raw`(\d{1,3}(?:,\d{3})+|\d{1,5})`;
 function lpNum(s) { return +String(s).replace(/,/g, ""); }
 
+// HTML writes some characters as entities. op.gg is a React page, and React writes an
+// apostrophe as &#x27;, which only the named forms and &#39; used to cover: Kai'Sa
+// reached the app as "Kai&#x27;Sa". One pass, so "&amp;#39;" becomes the text "&#39;"
+// it stands for instead of being decoded twice. The app has the same function.
+export function decodeEntities(s) {
+  return String(s).replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|nbsp|lt|gt|quot|apos|amp);/gi, (m, e) => {
+    if (e[0] !== "#") return { nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" }[e.toLowerCase()];
+    const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : +e.slice(1);
+    // a no-break space reads as a space, like &nbsp;; 0, surrogate halves and
+    // anything past Unicode stand for nothing and stay as written
+    if (n === 0xa0) return " ";
+    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m;
+  });
+}
+
 // Flattens a page to one line of plain words. Everything that keys off word order
 // rather than page structure reads from this.
 export function htmlToText(html) {
@@ -614,12 +629,7 @@ export function htmlToText(html) {
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&amp;/gi, "&")
+    .replace(/&[#\w]+;/g, decodeEntities)
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -638,6 +648,7 @@ export function stripRows(raw) {
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")      // markdown images: their URLs carry tier names
     .replace(/\[([^\]]*)\]\([^)]*\)/g, " $1 ")  // markdown links: keep the label, drop the URL
     .replace(/[*`_]+/g, " ")
+    .replace(/&[#\w]+;/g, decodeEntities)
     .replace(/[ \t]+/g, " ")
     .split("\n").map(l => l.trim()).filter(Boolean);
 }
@@ -926,9 +937,10 @@ export function parseChampionsMeta(raw) {
   // Reader-mode proxies print the description as plain text with no <meta> tag —
   // same fallback the app uses, so the backend path does not go quiet where the
   // proxy path would still find five champions.
-  const src = m ? m[1] : String(raw).slice(0, 4000);
+  // Decoded first: in the attribute Kai'Sa is Kai&#x27;Sa, which the name pattern cut to "Sa".
+  const src = decodeEntities(m ? m[1] : String(raw).slice(0, 4000));
   const out = [];
-  const re = /([A-Za-z0-9'.\- ]{2,26}?)\s*-\s*(\d{1,4})Win\s+(\d{1,4})Lose\s+Win rate\s+(\d{1,3})%/gi;
+  const re = /([A-Za-z0-9'.&\- ]{2,26}?)\s*-\s*(\d{1,4})Win\s+(\d{1,4})Lose\s+Win rate\s+(\d{1,3})%/gi;
   let r;
   while ((r = re.exec(src))) {
     const name = r[1].replace(/\s+/g, " ").trim();
