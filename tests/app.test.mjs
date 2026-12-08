@@ -12210,11 +12210,13 @@ test("This week counts only change it can place in the week, and says what it le
   const wk = win.weekRecap(appGet(win, "accounts"), now);
   assert.equal(wk.lp, 30 + 10, "Near's +30, and Mixed's +10 since its reading inside the week");
   assert.equal(wk.moved, 2);
-  assert.deepEqual([...wk.left.map(x => x.a.id)].sort(), ["gap", "mixed"], "what changed across an 18-day gap is left out");
+  assert.deepEqual([...wk.left.map(x => x.a.id)], ["gap"], "an 18-day gap with nothing after it: left out");
+  assert.deepEqual([...wk.part.map(x => x.a.id)], ["mixed"], "one with a reading this week: counted from it");
   const tile = win.document.getElementById("weekStat");
   assert.ok(tile, "the tile is there");
   assert.match(tile.textContent, /\+40/);
-  assert.match(tile.textContent, /leaves out 2 accounts with no reading near the week's start/);
+  assert.match(tile.textContent, /Mixed acc counted from \d{1,2} [A-Z][a-z]{2} · leaves out Gap acc: no reading between \d{1,2} [A-Z][a-z]{2} and this week/,
+    "said apart, and with no year on a date three weeks back");
   // one account alone: named, with the date of its last reading before the week
   const one = win.weekRecap([seed[0]], now);
   assert.equal(one.moved, 0);

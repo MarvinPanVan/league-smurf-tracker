@@ -3521,6 +3521,8 @@ function dayAgo(t){
   const n=Math.round((day(Date.now())-day(t))/864e5);
   return n<=0?"today":n===1?"yesterday":n+" days ago";
 }
+// "20 Nov": the day and month, for a date in the last few weeks
+function dayMonth(t){return fmtDate(isoDay(t)).replace(/ \d{4}$/,"")}
 function isoDay(t){const d=new Date(+t),p=v=>String(v).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())}
 /* The days of decay protection, as the League client shows them (Diamond and up,
    on the Ranked tab). From now on the estimate starts from that number. */
@@ -3602,7 +3604,7 @@ async function newSeasonAll(){
    what it left out. */
 function weekRecap(pool,now=Date.now()){
   const from=now-7*86400000, near=from-2*86400000;
-  let lp=0,games=0,moved=0,best=null;const left=[];
+  let lp=0,games=0,moved=0,best=null;const left=[],part=[];
   for(const a of pool||[]){
     const pts=(a.history||[]).filter(h=>+h.t&&+h.t<=now&&ladderLP(h)!=null).sort((x,y)=>x.t-y.t);
     if(!pts.length)continue;
@@ -3613,19 +3615,22 @@ function weekRecap(pool,now=Date.now()){
       if(pts[i].t<=from){start=pts[i];si=i}
       else if(i&&seasonBreak(pts[i-1],pts[i])){start=pts[i];si=i}
     }
+    // left: nothing of it counted; part: counted from its first reading in the week
+    let cut=null;
     if(start.t<near){
       const first=pts[si+1];
       if(first&&!seasonBreak(start,first)&&(ladderLP(first)!==ladderLP(start)||(first.w!=null&&start.w!=null&&first.w+first.l!==start.w+start.l)))
-        left.push({a,since:start.t});
+        cut={a,since:start.t,from:first.t};
       start=first;
     }
-    if(!start||start===last)continue;
+    if(!start||start===last){if(cut)left.push(cut);continue}
+    if(cut)part.push(cut);
     const d=ladderLP(last)-ladderLP(start);
     lp+=d;moved++;
     if(last.w!=null&&last.l!=null&&start.w!=null&&start.l!=null)games+=Math.max(0,(last.w+last.l)-(start.w+start.l));
     if(d>0&&(!best||d>best.d))best={a,d:Math.round(d)};
   }
-  return moved||left.length?{lp:Math.round(lp),games,moved,best,left}:null;
+  return moved||left.length?{lp:Math.round(lp),games,moved,best,left,part}:null;
 }
 function poolLpTrend(pool){
   // Average absolute ladder position across the counted pool (same scale as the
@@ -4531,9 +4536,12 @@ function renderDash(){
       const note=(week.moved?"total of "+week.moved+" account"+(week.moved===1?"":"s")
         +(week.games?" · "+week.games+" game"+(week.games===1?"":"s"):"")
         +(week.best?" · best "+nameOf(week.best.a)+" +"+week.best.d:""):"")
-        // its change since an older reading can't be put inside the week
+        // a change since an older reading can't be put inside the week: an account with
+        // nothing after it is left out, one with readings this week counts from the first
+        +(week.part.length?" · "+(week.part.length===1?nameOf(week.part[0].a)+" counted from "+dayMonth(week.part[0].from)
+          :week.part.length+" accounts counted from their first reading this week"):"")
         +(week.left.length?(week.moved?" · ":"")+"leaves out "+(week.left.length===1
-          ?nameOf(week.left[0].a)+": no reading between "+fmtDate(isoDay(week.left[0].since))+" and this week"
+          ?nameOf(week.left[0].a)+": no reading between "+dayMonth(week.left[0].since)+" and this week"
           :week.left.length+" accounts with no reading near the week's start"):"");
       const inner=`<div class="k">This week</div><div class="v">${week.lp>0?"+":week.lp<0?"−":""}${fmtN(Math.abs(week.lp))} <small>LP</small></div><div class="s-note">${note}</div>`;
       return week.best?`<button class="stat stat-b" id="weekStat" data-next="${idAttr(week.best.a.id)}" title="The last seven days across the counted accounts. Click to see the best climber">${inner}</button>`
@@ -6040,7 +6048,7 @@ function lpChangeHTML(a){
   /* "+60 LP · today" after eighteen days without a reading said it all happened
      today. With the reading before more than two days back, it says the span. */
   const before=hist[hist.length-2];
-  const when=before&&(+last.t||0)-(+before.t||0)>2*864e5?"since "+fmtDate(isoDay(before.t)).replace(/ \d{4}$/,""):dayAgo(last.t);
+  const when=before&&(+last.t||0)-(+before.t||0)>2*864e5?"since "+dayMonth(before.t):dayAgo(last.t);
   // games that left the LP where it was are news too: "±0 LP · 2W 2L · today"
   if(!dv){
     if(!games||ladderLP(last)==null||Date.now()-(+last.t||0)>DELTA_FOR)return "";
