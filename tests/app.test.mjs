@@ -69,6 +69,9 @@ function bootApp(seed, tweak, url = "https://example.com/index.html") {
   window.URL.createObjectURL = () => "blob:test";
   window.URL.revokeObjectURL = () => {};
   if (seed) window.localStorage.setItem("smurf-tracker", JSON.stringify(seed));
+  // Since 2.32 the stats start folded into one line. Most tests read the open panel,
+  // as anyone who has opened it once sees it; a test of the default clears this.
+  window.localStorage.setItem("smurf-tracker-cfg", JSON.stringify({ dashCollapsed: false }));
   if (tweak) tweak(window);
   runScript(window, appScript); // runs the app's boot() at the end, exactly like a real page load
   // every "are you sure" is the app's own window now (ask): answered yes, as the
@@ -9107,16 +9110,17 @@ test("the preview says it once, on one line", () => {
 test("a phone starts with the stats folded away, and keeps them open once you open them", () => {
   const seed = [{ id: "a", gameName: "A", tagLine: "1", region: "EUW", status: "active", tags: [], history: [],
     stats: { found: true, tier: "GOLD", division: "II", lp: 5, wins: 10, losses: 8, updatedAt: Date.now() } }];
-  const phone = w => { w.matchMedia = q => ({ matches: /max-width:\s*560px/.test(q), addListener() {}, removeListener() {} }); };
+  const phone = w => { w.localStorage.removeItem("smurf-tracker-cfg"); w.matchMedia = q => ({ matches: /max-width:\s*560px/.test(q), addListener() {}, removeListener() {} }); };
   const win = bootApp(seed, phone);
-  assert.equal(win.document.getElementById("dash").innerHTML, "", "folded on a phone");
+  assert.equal(win.document.querySelector("#dash .stat"), null, "folded on a phone");
   assert.equal(win.document.getElementById("bDashToggle").getAttribute("aria-pressed"), "false");
   win.document.getElementById("bDashToggle").click();
   assert.notEqual(win.document.getElementById("dash").innerHTML, "", "one tap opens them");
   assert.equal(appGet(win, "cfg.dashCollapsed"), false, "and the choice is kept");
   const again = bootApp(seed, w => { phone(w); w.localStorage.setItem("smurf-tracker-cfg", JSON.stringify({ dashCollapsed: false })); });
-  assert.notEqual(again.document.getElementById("dash").innerHTML, "", "open next time too");
-  assert.notEqual(bootApp(seed).document.getElementById("dash").innerHTML, "", "a wider screen starts open");
+  assert.ok(again.document.querySelector("#dash .stat"), "open next time too");
+  // since 2.32 a wider screen starts folded as well (one line); opened once, it stays open
+  assert.equal(bootApp(seed, w => w.localStorage.removeItem("smurf-tracker-cfg")).document.querySelector("#dash .stat"), null, "a wider screen starts folded too");
 });
 
 // A phone list row showed a checkbox and hid the login: the reverse of what a phone is used for
@@ -10026,9 +10030,8 @@ test("a phone held sideways gets the phone's layout: stats folded, filters behin
   assert.ok(css.includes(q + "\n    .tools{display:flex;flex-wrap:wrap}"), "and the filters folded behind Filters");
   assert.equal(appGet(bootApp(), "PHONE_MQ"), "(max-width:560px), (max-height:500px) and (orientation:landscape)", "the script asks the same question");
   const seed = [{ id: "a", region: "EUW", gameName: "A", tagLine: "1", status: "active", tags: [], history: [], stats: null }];
-  const sideways = bootApp(seed, w => { w.matchMedia = m => ({ matches: m.includes("max-height:500px"), addListener() {}, removeListener() {}, addEventListener() {} }); });
+  const sideways = bootApp(seed, w => { w.localStorage.removeItem("smurf-tracker-cfg"); w.matchMedia = m => ({ matches: m.includes("max-height:500px"), addListener() {}, removeListener() {}, addEventListener() {} }); });
   assert.equal(appGet(sideways, "dashCollapsed()"), true, "the stats start folded, as on a phone held upright");
-  assert.equal(appGet(bootApp(seed), "dashCollapsed()"), false, "a desktop still opens them");
 });
 
 // On a phone the selection bar stayed at the top of the list: tick a card further down
@@ -12378,6 +12381,34 @@ test("more than 30 accounts start in the list, unless a layout was picked", () =
   assert.ok(win.document.querySelector("#grid .rw"), "drawn as rows");
 });
 
+// At 1360 by 936 the open stats put the first account almost 600 px down. They start
+// folded now, as one line with what you'd act on: the suggested game and this week.
+test("the stats start folded into one line: the suggestion, this week, and a way to open them", () => {
+  const D = 864e5, now = Date.now();
+  const acc = (id, extra) => Object.assign({ id, gameName: id, tagLine: "EUW", region: "EUW", status: "active", lastPlayedAt: now - 20 * D,
+    stats: { found: true, tier: "GOLD", division: "II", lp: 60, wins: 10, losses: 10, updatedAt: now - 3600e3 },
+    history: [{ t: now - 7.5 * D, tier: "GOLD", division: "II", lp: 20, w: 10, l: 10 }, { t: now - 3600e3, tier: "GOLD", division: "II", lp: 60, w: 10, l: 10 }] }, extra);
+  const fresh = w => w.localStorage.removeItem("smurf-tracker-cfg");
+  const win = bootApp([acc("idle", { label: "Idle one" }), acc("other", { label: "Other", lastPlayedAt: now })], fresh);
+  const doc = win.document, line = doc.querySelector("#dash .dash-line");
+  assert.ok(line, "one line");
+  assert.equal(doc.querySelector("#dash .stat"), null, "no tiles");
+  const next = line.querySelector(".dl-next");
+  assert.match(next.textContent, /^Suggested Not played in 20 days · Idle one$/);
+  assert.match(line.textContent, /This week \+80 LP/);
+  next.click();
+  assert.equal(appGet(win, "flashId"), "idle", "the suggestion goes to its account, as its tile does");
+  line.querySelector("[data-dash-open]").click();
+  assert.ok(doc.querySelector("#dash .stat"), "All stats opens them");
+  assert.equal(appGet(win, "cfg.dashCollapsed"), false, "and that is kept");
+  // nothing to say: no line
+  const quiet = bootApp([{ id: "q", gameName: "Q", tagLine: "1", region: "EUW", status: "active" }], fresh);
+  assert.equal(quiet.document.getElementById("dash").innerHTML, "");
+  assert.match(html, /\n  \.dash-line\{display:flex;/);
+  // a phone keeps it to one line: the suggestion alone (its header has the Stats button)
+  assert.match(html, /\.dash-line>\.dl-i:not\(\.dl-next\),\.dash-line>\.dl-open\{display:none\}/);
+});
+
 // The header carried two names and a slogan badge beside the rank emblems and buttons
 test("the header has one name, the wordmark, and no slogan badge", () => {
   const win = bootApp();
@@ -13151,7 +13182,7 @@ test("the lock screen has no back-to-top button", async () => {
    filtering", about a release they had never seen the one before of. A first
    visit records the version quietly; an update still announces itself. */
 test("a first visit is not shown a changelog; an update still is", () => {
-  const first = bootApp();
+  const first = bootApp(undefined, w => w.localStorage.removeItem("smurf-tracker-cfg"));   // nothing saved yet
   assert.doesNotMatch(first.document.getElementById("toast").textContent, /^Updated to v\d/, "nothing to compare against yet");
   assert.equal(appGet(first, "cfg.lastChangelog"), appGet(first, "APP_VERSION"), "but the version is recorded, so the next one is news");
 

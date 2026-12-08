@@ -4411,8 +4411,10 @@ function fitRibbon(){
 if("ResizeObserver"in window){const ro=new ResizeObserver(()=>fitRibbon());ro.observe(document.querySelector(".top"));ro.observe(document.querySelector(".top .bar"))}
 else addEventListener("resize",()=>fitRibbon());
 /* Collapsed until asked for on a phone: there the stats were the whole first
-   screen, ahead of every account. A choice made with the toggle is kept on any
-   screen; until then a phone starts closed and a wider screen open. */
+   screen, ahead of every account. On a desktop they put the first account almost
+   600 px down at 1360 by 936, so they start closed there too, as one line with the
+   Suggested game and This week (see dashLineHTML). A choice made with the toggle is
+   kept on any screen. */
 /* A phone held sideways is 844 by 390: wide enough to be laid out as a desktop,
    with the header, the stats and the toolbar's two rows of filters all open, and
    the first card more than two screens down. A screen that short is a phone,
@@ -4421,7 +4423,17 @@ const PHONE_MQ="(max-width:560px), (max-height:500px) and (orientation:landscape
 function phoneLayout(){return !!(window.matchMedia&&matchMedia(PHONE_MQ).matches)}
 function dashCollapsed(){
   if(typeof cfg.dashCollapsed==="boolean")return cfg.dashCollapsed;
-  return phoneLayout();
+  return true;
+}
+/* The stats folded away: one line with what they say that you'd act on. The
+   suggestion jumps to its account, as its tile does; the rest opens the stats. */
+function dashLineHTML(next,week,decayN){
+  const bits=[];
+  if(next)bits.push(`<button type="button" class="dl-i dl-next" data-next="${idAttr(next.a.id)}" title="Show this account"><b>Suggested</b> ${esc(next.why)} · ${nameOf(next.a)}</button>`);
+  if(week&&week.moved)bits.push(`<span class="dl-i"><b>This week</b> ${week.lp>0?"+":week.lp<0?"−":"±"}${fmtN(Math.abs(week.lp))} LP</span>`);
+  if(decayN>1)bits.push(`<span class="dl-i dl-warn">${decayN} at decay risk</span>`);
+  if(!bits.length)return "";
+  return `<div class="dash-line">${bits.join("")}<button type="button" class="dl-open" data-dash-open>All stats</button></div>`;
 }
 function syncDashToggle(){
   const b=$("bDashToggle");
@@ -4452,9 +4464,9 @@ function renderDash(){
   const filterHint=[ui.region&&ui.region,ui.status&&ui.status,ui.tag&&("#"+ui.tag),ui.favOnly&&"★"].filter(Boolean).join(" · ");
   syncDashToggle();
   if(!allActive.length){hideSparkTip();el.innerHTML="";return}
-  if(dashCollapsed()){hideSparkTip();el.innerHTML="";return}
   const ranked=countPool.filter(a=>isLive(a)&&a.stats&&a.stats.found!==false&&a.stats.tier&&a.stats.tier.toUpperCase()!=="UNRANKED");
   const pool=ranked.filter(inCombined);
+  if(dashCollapsed()){hideSparkTip();setHTML(el,dashLineHTML(playNext(countPool),weekRecap(pool),countPool.filter(decayRisk).length));return}
   /* "Counting: all ranked accounts ▾ / 3 of 3 ranked" headed the panel, a control
      nobody could make sense of, on every vault, including the many where it could
      not change a thing. It is a footnote now that reads as one ("Figures from all
@@ -9045,6 +9057,7 @@ $("ribbon").addEventListener("click",e=>{
   setTierFilter(seg.dataset.tier);
 });
 $("dash").addEventListener("click",e=>{
+  if(e.target.closest("[data-dash-open]")){$("bDashToggle").click();return}
   const flag=e.target.closest("[data-flag]");
   if(flag){setChoreFlag(flag.dataset.flag);return}
   const next=e.target.closest("[data-next]");
