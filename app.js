@@ -6503,7 +6503,9 @@ function renderGrid(){
        Now it says what the app is for in three steps, and both ways in are buttons
        of their own: start for real, or look around first. */
     setHTML(grid,`<div class="hx" data-k="empty" style="grid-column:1/-1"><div class="hx-in empty welcome"><div class="d"><span class="brand-mark" aria-hidden="true"></span></div>`
-      +`<h2 class="wl-t">No accounts yet</h2><p class="wl-s">Add your accounts to keep their ranks and logins in one place.</p>`
+      /* It led with "ranks and logins", and the name already makes some expect a tool that
+         finds smurfs: the first lines say what it tracks, and that a Riot ID is enough */
+      +`<h2 class="wl-t">Track your League accounts in one place</h2><p class="wl-s">Ranks and LP history for each of them, and its login if you want it here. A Riot ID is all it takes: no login needed.</p>`
       +`<ol class="wl-steps"><li><span class="wl-n">1</span><b>Add an account</b><span>Its Riot ID and region. The login is optional.</span></li>`
       +`<li><span class="wl-n">2</span><b>Check its rank</b><span>Free and automatic, read from op.gg. No key needed.</span></li>`
       +`<li><span class="wl-n">3</span><b>Log in fast</b><span>Copy username, then Copy password: one click each, on the card.</span></li></ol>`
@@ -6542,7 +6544,7 @@ function renderGrid(){
   // patching keeps a focused textarea alive, so this is normally a no-op — it
   // only matters if the note block was structurally replaced rather than patched
   if(editingNote)focusNoteEditor(grid);
-  document.title=accounts.length?"Smurf Tracker ("+accounts.length+")":"Smurf Tracker";
+  document.title=accounts.length?"Smurf Tracker ("+accounts.length+")":"Smurf Tracker: your League accounts, ranks and LP history";
   // "N need a refresh" is in the header's status line now (renderRibbon), with the
   // other states; the toolbar keeps the count and the actions.
   /* Out of what this view holds: archived accounts are a view of their own, so

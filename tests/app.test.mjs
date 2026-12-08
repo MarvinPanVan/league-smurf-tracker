@@ -130,7 +130,7 @@ function noteEdit(win) {
 test("boots clean with an empty vault, no accounts", () => {
   const win = bootApp();
   assert.equal(win.document.querySelectorAll(".card").length, 0);
-  assert.match(win.document.getElementById("grid").textContent, /No accounts yet/);
+  assert.match(win.document.getElementById("grid").textContent, /Track your League accounts in one place/);
   assert.equal(win.document.getElementById("appRoot").classList.contains("hidden"), false);
   assert.equal(win.document.getElementById("lock").classList.contains("hidden"), true);
 });
@@ -452,7 +452,7 @@ test("demo preview never touches localStorage, and Exit preview cleanly returns 
   win.document.getElementById("bExitPreview").click();
   assert.equal(win.document.querySelectorAll(".card").length, 0);
   assert.equal(win.document.getElementById("previewBanner").classList.contains("hidden"), true);
-  assert.match(win.document.getElementById("grid").textContent, /No accounts yet/);
+  assert.match(win.document.getElementById("grid").textContent, /Track your League accounts in one place/);
 });
 
 // Opening Add account or Bulk add ended the preview there and then: the example
@@ -12369,10 +12369,16 @@ test("the header has one name, the wordmark, and no slogan badge", () => {
   assert.equal(brand.textContent.trim(), "Smurf Tracker");
   for (const sel of [".top", "#settings"])
     assert.doesNotMatch(win.document.querySelector(sel).textContent, /Private by default|Summoner Vault/, sel + ", the Settings preview of the header included");
-  // nor the browser tab ("Smurf Tracker · Summoner Vault") or the lock screen
-  assert.equal(win.document.title, "Smurf Tracker");
+  // nor the browser tab ("Smurf Tracker · Summoner Vault") or the lock screen. The tab of
+  // an empty vault, and the page before the app runs (what search and link previews
+  // show), say what it tracks: the name alone made people expect a tool that finds smurfs
+  assert.equal(win.document.title, "Smurf Tracker: your League accounts, ranks and LP history");
   assert.equal(win.document.getElementById("lock").textContent.includes("Summoner Vault"), false);
-  assert.equal(pageHtml.match(/<title>([^<]*)<\/title>/)[1], "Smurf Tracker", "before the app has run, too");
+  assert.equal(pageHtml.match(/<title>([^<]*)<\/title>/)[1], "Smurf Tracker: your League accounts, ranks and LP history", "before the app has run, too");
+  const withOne = bootApp(seededAccount());
+  assert.equal(withOne.document.title, "Smurf Tracker (1)", "with accounts, the name and the count");
+  assert.match(pageHtml, /<meta name="description" content="Track your League of Legends accounts in one place: ranks, LP history and, if you want, logins\./);
+  assert.match(win.document.querySelector(".wl-s").textContent, /A Riot ID is all it takes: no login needed\./);
 });
 
 // Panel, card, notes box, chip: four borders deep. The card is the box now; chips are fills
@@ -12624,7 +12630,7 @@ test("an empty vault shows the welcome without a toolbar; the toolbar comes with
 test("an empty vault says what the app does in three steps, with Add account and the preview as buttons", () => {
   const win = bootApp();
   const grid = win.document.getElementById("grid");
-  assert.match(grid.textContent, /No accounts yet/);
+  assert.match(grid.textContent, /Track your League accounts in one place/);
   const steps = [...grid.querySelectorAll(".wl-steps li b")].map(b => b.textContent);
   assert.deepEqual(steps, ["Add an account", "Check its rank", "Log in fast"]);
   const add = win.document.getElementById("bEmptyAdd");
