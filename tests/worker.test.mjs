@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {
   parseRankText, parseLevelText, parsePeakText, parseSeasons, parseFlex,
   parseChampions, parseChampionTable, parseChampionsMeta, parseProfileIcon,
-  parseLpHistory, stripRows, riotOne, lookupOne, handleBatch, riotForm, resetChampNames, runWatch, carryBank,
+  parseLpHistory, stripRows, decodeEntities, riotOne, lookupOne, handleBatch, riotForm, resetChampNames, runWatch, carryBank,
 } from "../cloudflare-worker.js";
 
 // The shape op.gg actually serves, reduced but structurally faithful — this is
@@ -79,6 +79,21 @@ test("champions come off the sub-page table, nested matchup rows and all", () =>
   assert.deepEqual({ ...c[0] },
     { name: "Ashe", wins: 15, losses: 10, games: 25, wr: 60, kda: 2.25, k: 6, d: 6.8, a: 9.3 });
   assert.equal(parseChampionTable("<p>no rows</p>"), null);
+});
+
+// op.gg is a React page: an apostrophe comes as &#x27;, which htmlToText left alone
+// (it decoded only &#39;), so the app showed "Kai&#x27;Sa"
+test("champion names with an apostrophe or an ampersand come out as written", () => {
+  const table = `<table><tbody>
+    <tr><td>1</td><td>Kai&#x27;Sa</td><td>10 W 7 L 59%</td><td>2.60:1</td><td>6 / 5 / 7 (50%)</td></tr>
+    <tr><td>2</td><td>Nunu &amp; Willump</td><td>3 W 1 L 75%</td><td>3.00:1</td><td>2 / 1 / 1 (40%)</td></tr>
+  </tbody></table>`;
+  assert.deepEqual(Array.from(parseChampionTable(table), c => c.name), ["Kai'Sa", "Nunu & Willump"]);
+  const meta = `<meta name="description" content="Me#EUW / Kai&#x27;Sa - 10Win 7Lose Win rate 59%, Nunu &amp; Willump - 3Win 1Lose Win rate 75%">`;
+  assert.deepEqual(Array.from(parseChampionsMeta(meta), c => c.name), ["Kai'Sa", "Nunu & Willump"], "not cut to \"Sa\" and \"Willump\"");
+  assert.equal(parseChampions("<div>Kai&#x27;Sa CS 209 (7.2) 2.25:1 KDA 6 / 6.8 / 9.3 60%25 Games</div>")[0].name, "Kai'Sa");
+  assert.deepEqual(stripRows("<p>Kai&#39;Sa</p><p>Gold&nbsp;2</p>"), ["Kai'Sa", "Gold 2"], "stripRows decodes, like the app's copy");
+  assert.equal(decodeEntities("&amp;#39; &#x1F600; &#0;"), "&#39; 😀 &#0;", "once, and only what stands for a character");
 });
 
 test("the profile's own description is the champion fallback when the sub-page fails", () => {

@@ -12076,6 +12076,43 @@ test("a toast that is showing moves to the top when a window opens and back when
   assert.equal(t.classList.contains("top"), true, "the vault prompt counts as a window too");
 });
 
+// op.gg is a React page, and React writes an apostrophe as &#x27;. Only the named
+// entities and &#39; were decoded, so the champion list said "Kai&#x27;Sa"
+test("champion names with an apostrophe read as written: Kai'Sa, not Kai&#x27;Sa", async () => {
+  const enc = { name: "Kai&#x27;Sa", wins: 10, losses: 7, games: 17, wr: 59, kda: 2.6 };
+  const seed = seededAccount();
+  seed[0].stats.champs = [{ ...enc }];
+  seed.push({ id: "seed2", gameName: "Second", tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "GOLD", division: "II", lp: 10, champs: [{ ...enc, name: "Kai'Sa" }] } });
+  const win = bootApp(seed);
+  const D = s => win.decodeEntities(s);
+  assert.equal(D("Kai&#x27;Sa"), "Kai'Sa");
+  assert.equal(D("Kai&#39;Sa Kai&#039;Sa Kai&apos;Sa"), "Kai'Sa Kai'Sa Kai'Sa");
+  assert.equal(D("Nunu &amp; Willump"), "Nunu & Willump");
+  assert.equal(D("&amp;#39;"), "&#39;", "decoded once: an escaped entity stays the text it stands for");
+  assert.equal(D("a&#xa0;b&nbsp;c"), "a b c");
+  assert.equal(D("&#0; &#xD800; &#x110000; &bogus;"), "&#0; &#xD800; &#x110000; &bogus;", "what stands for nothing stays as written");
+  // a saved list from an older check is put right on load, so a backup carries it right
+  assert.equal(appGet(win, "accounts.find(a => a.id === 'seed1').stats.champs[0].name"), "Kai'Sa");
+  // the champion list in the drawer
+  const el = win.document.createElement("div");
+  el.innerHTML = win.infoBlockHTML({ stats: { champs: [{ ...enc }] } });
+  assert.match(el.textContent, /Kai'Sa/);
+  assert.doesNotMatch(el.textContent, /&#x27;|&#39;|&amp;/);
+  // Most played counts both spellings as the one champion
+  const merged = [...win.mergeChampions([{ stats: { champs: [{ ...enc }] } }, { stats: { champs: [{ ...enc, name: "Kai'Sa" }] } }])];
+  assert.deepEqual(merged.map(c => [c.name, c.games, c.accs]), [["Kai'Sa", 34, 2]]);
+  // a check answered by a worker that still sends the old spelling
+  runScript(win, `window.__acc = accounts[1]; applyStats(__acc, { found: true, tier: "GOLD", division: "I", lp: 20, champs: [{ name: "Kai&#x27;Sa", wins: 3, losses: 1, games: 4, wr: 75, kda: 2 }] })`);
+  assert.equal(win.__acc.stats.champs[0].name, "Kai'Sa", "a fresh check is decoded too");
+  // and the app's own readers, on op.gg's markup and on its page description
+  const rows = win.parseChampionRows("<div>Kai&#x27;Sa CS 209 (7.2) 2.25:1 KDA 6 / 6.8 / 9.3 60%25 Games</div>");
+  assert.equal(rows[0].name, "Kai'Sa");
+  const meta = win.parseChampionsMeta('<meta name="description" content="Me#EUW / Ashe - 15Win 10Lose Win rate 60%, Kai&#x27;Sa - 10Win 7Lose Win rate 59%, Nunu &amp; Willump - 3Win 1Lose Win rate 75%">');
+  assert.deepEqual([...meta.map(c => c.name)], ["Ashe", "Kai'Sa", "Nunu & Willump"], "not cut to \"Sa\" and \"Willump\"");
+  assert.match(win.stripMarkup("Gold&#xa0;2 &#x27;x&#x27;"), /^Gold 2 'x'$/);
+});
+
 // The header carried two names and a slogan badge beside the rank emblems and buttons
 test("the header has one name, the wordmark, and no slogan badge", () => {
   const win = bootApp();

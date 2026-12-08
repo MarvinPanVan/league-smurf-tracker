@@ -1228,6 +1228,8 @@ function sanitizeAccount(a){
     a.lvls=(Array.isArray(a.lvls)?a.lvls:[]).filter(p=>p&&Number.isFinite(+p.t)&&+p.t>0&&Number.isFinite(+p.v)).map(p=>({t:+p.t,v:+p.v})).slice(-30);
     if(!a.lvls.length)delete a.lvls;
   }
+  // champion names a backend saved as "Kai&#x27;Sa" before 2.30.2
+  if(a.stats&&Array.isArray(a.stats.champs))for(const c of a.stats.champs)if(c&&typeof c.name==="string")c.name=decodeEntities(c.name);
   if(a.stats&&a.stats.seasons&&typeof a.stats.seasons==="object"){
     if(!Array.isArray(a.stats.seasons.solo))a.stats.seasons.solo=[];
     if(!Array.isArray(a.stats.seasons.flex))a.stats.seasons.flex=[];
@@ -2456,6 +2458,20 @@ function parseRankFlat(text){
   if(!out.tier&&out.level==null)return null;
   return out;
 }
+/* HTML writes some characters as entities. op.gg is a React page, and React writes an
+   apostrophe as &#x27;, which only the named forms and &#39; used to cover here: Kai'Sa
+   reached the champion list as "Kai&#x27;Sa". One pass, so "&amp;#39;" becomes the
+   text "&#39;" it stands for instead of being decoded twice. */
+function decodeEntities(s){
+  return String(s).replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|nbsp|lt|gt|quot|apos|amp);/gi,(m,e)=>{
+    if(e[0]!=="#")return {nbsp:" ",lt:"<",gt:">",quot:'"',apos:"'",amp:"&"}[e.toLowerCase()];
+    const n=/^#x/i.test(e)?parseInt(e.slice(2),16):+e.slice(1);
+    // a no-break space reads as a space, like &nbsp;; 0, surrogate halves and
+    // anything past Unicode stand for nothing and stay as written
+    if(n===0xa0)return " ";
+    return n>0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?String.fromCodePoint(n):m;
+  });
+}
 // Flatten a fetched page to plain words. The proxies return three different
 // things — raw HTML, reader-mode markdown, or something in between — and the two
 // parsers below key off word order, so they need one shape to work on.
@@ -2467,14 +2483,9 @@ function stripMarkup(raw){
     .replace(/!\[[^\]]*\]\([^)]*\)/g," ")      // markdown images: the URLs contain tier names
     .replace(/\[([^\]]*)\]\([^)]*\)/g," $1 ")  // markdown links: keep the label, drop the URL
     .replace(/[*_`|]+/g," ")
-    // Same entity decode the worker already does — proxy HTML often keeps &nbsp;
-    // between tier and LP, which used to make the strict pattern miss entirely.
-    .replace(/&nbsp;/gi," ")
-    .replace(/&lt;/gi,"<")
-    .replace(/&gt;/gi,">")
-    .replace(/&quot;/gi,'"')
-    .replace(/&#39;/gi,"'")
-    .replace(/&amp;/gi,"&")
+    // proxy HTML often keeps &nbsp; between tier and LP, which used to make the
+    // strict pattern miss entirely
+    .replace(/&[#\w]+;/g,decodeEntities)
     .replace(/\s+/g," ");
 }
 // Same idea as stripMarkup, but row boundaries survive — the season tables and the
@@ -2490,12 +2501,7 @@ function stripRows(raw){
     .replace(/!\[[^\]]*\]\([^)]*\)/g," ")      // images: their URLs carry tier names
     .replace(/\[([^\]]*)\]\([^)]*\)/g," $1 ")  // links: keep the label, drop the URL
     .replace(/[*`_]+/g," ")
-    .replace(/&nbsp;/gi," ")
-    .replace(/&lt;/gi,"<")
-    .replace(/&gt;/gi,">")
-    .replace(/&quot;/gi,'"')
-    .replace(/&#39;/gi,"'")
-    .replace(/&amp;/gi,"&")
+    .replace(/&[#\w]+;/g,decodeEntities)
     .replace(/[ \t ]+/g," ")
     .split("\n").map(l=>l.trim()).filter(Boolean);
 }
@@ -2591,8 +2597,10 @@ function parseFlex(raw){
 function parseChampionsMeta(raw){
   if(!raw)return null;
   const meta=String(raw).match(/<meta\s+name="description"\s+content="([^"]*)"/i);
-  const src=meta?meta[1]:String(raw).slice(0,4000); // reader mode prints it as plain text
-  const re=/([A-Za-z0-9'.\- ]{2,26}?)\s*-\s*(\d{1,4})Win\s+(\d{1,4})Lose\s+Win rate\s+(\d{1,3})%/gi;
+  // reader mode prints it as plain text. Decoded first: in the attribute Kai'Sa is
+  // Kai&#x27;Sa, which the name pattern cut to "Sa"
+  const src=decodeEntities(meta?meta[1]:String(raw).slice(0,4000));
+  const re=/([A-Za-z0-9'.&\- ]{2,26}?)\s*-\s*(\d{1,4})Win\s+(\d{1,4})Lose\s+Win rate\s+(\d{1,3})%/gi;
   const out=[];
   let m;
   while((m=re.exec(src))){
@@ -2955,7 +2963,7 @@ function normChamps(list){
   const out=list.map(c=>{
     if(!c||typeof c!=="object"||!c.name)return null;
     const wins=num(c.wins,null), losses=num(c.losses,null);
-    return{name:String(c.name).slice(0,40),
+    return{name:decodeEntities(c.name).slice(0,40),
       // null rather than 0 — the profile page's own champion list has no KDA, and
       // printing "0.00 KDA" would be a made-up number rather than a missing one
       kda:c.kda==null?null:Math.round(num(c.kda,0)*100)/100,
@@ -4214,7 +4222,7 @@ function inCombined(a){
 // a lucky 100% on two games is not a better champion than a 58% on ninety.
 function mergeChampions(pool){
   const agg={};
-  (pool||[]).forEach(a=>((a.stats&&a.stats.champs)||[]).forEach(c=>{
+  (pool||[]).forEach(a=>(normChamps(a.stats&&a.stats.champs)||[]).forEach(c=>{
     const g=Number(c.games)||0;
     if(!g||!c.name)return;
     const e=agg[c.name]||(agg[c.name]={name:c.name,games:0,wins:0,accs:0});
