@@ -110,8 +110,15 @@ const STATUS={active:{label:"Active",short:"Active",color:"#3ddc84"},resting:{la
 
 // ---------- state ----------
 let accounts=[];
-const APP_VERSION="2.30.2";
+const APP_VERSION="2.31.0";
 const APP_CHANGELOG=[
+  {v:"2.31.0",items:[
+    "A new password is saved only under a master password, asked for when you save it; Back up makes an encrypted file whenever the vault holds logins",
+    "This week, LP changes and decay only say what the readings show: games are dated when they were seen, a change across a long gap says \"since 20 Nov\", and decay says \"unknown\" until it is known",
+    "Ready for ranked counts the champions owned, which ranked needs 20 of; a Diamond account's decay days can be typed in from the client",
+    "Share can leave your labels out and says the link can't be taken back, and the preview can share its example accounts",
+    "The welcome leads with rank tracking, the clipboard promise says it depends on the browser, and the paid AI rank check is marked experimental",
+  ]},
   {v:"2.30.2",items:[
     "Champion names with an apostrophe show as written: Kai'Sa, not Kai&#x27;Sa",
   ]},
