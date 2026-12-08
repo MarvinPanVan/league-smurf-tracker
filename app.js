@@ -110,8 +110,14 @@ const STATUS={active:{label:"Active",short:"Active",color:"#3ddc84"},resting:{la
 
 // ---------- state ----------
 let accounts=[];
-const APP_VERSION="2.31.0";
+const APP_VERSION="2.32.0";
 const APP_CHANGELOG=[
+  {v:"2.32.0",items:[
+    "Your accounts come first: the stats start folded into one line with the suggested game and this week, and a vault of more than 30 accounts starts in the list",
+    "Suggested game says what kind of reason it is, and Average climb is the average of each account's climb, a number you can check from the cards",
+    "A fallback reading says so, a failed check says when it failed, and Wall tiles say banned, resting or out of date in one word",
+    "Faint text, star outlines and stepped-back filters are easier to read",
+  ]},
   {v:"2.31.0",items:[
     "A new password is saved only under a master password, asked for when you save it; Back up makes an encrypted file whenever the vault holds logins",
     "This week, LP changes and decay only say what the readings show: games are dated when they were seen, a change across a long gap says \"since 20 Nov\", and decay says \"unknown\" until it is known",
