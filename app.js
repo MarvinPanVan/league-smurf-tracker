@@ -110,8 +110,15 @@ const STATUS={active:{label:"Active",short:"Active",color:"#3ddc84"},resting:{la
 
 // ---------- state ----------
 let accounts=[];
-const APP_VERSION="2.30.2";
+const APP_VERSION="2.31.0";
 const APP_CHANGELOG=[
+  {v:"2.31.0",items:[
+    "A new password is saved only under a master password, asked for when you save it; Back up makes an encrypted file whenever the vault holds logins",
+    "This week, LP changes and decay only say what the readings show: games are dated when they were seen, a change across a long gap says \"since 20 Nov\", and decay says \"unknown\" until it is known",
+    "Ready for ranked counts the champions owned, which ranked needs 20 of; a Diamond account's decay days can be typed in from the client",
+    "Share can leave your labels out and says the link can't be taken back, and the preview can share its example accounts",
+    "The welcome leads with rank tracking, the clipboard promise says it depends on the browser, and the paid AI rank check is marked experimental",
+  ]},
   {v:"2.30.2",items:[
     "Champion names with an apostrophe show as written: Kai'Sa, not Kai&#x27;Sa",
   ]},
@@ -569,8 +576,10 @@ function rotationDays(a){
 const DECAY_RULES={DIAMOND:{cap:28,per:7,lp:50},MASTER:{cap:14,per:1,lp:75},GRANDMASTER:{cap:14,per:1,lp:75},CHALLENGER:{cap:14,per:1,lp:75}};
 function decayDays(a){
   const st=decayState(a);
-  return st?Math.floor(st.bank-(Date.now()-st.at)/86400000):null;
+  return st&&st.known?Math.floor(st.bank-(Date.now()-st.at)/86400000):null;
 }
+// Diamond and up, and nothing has said how many days it has banked
+function decayUnknown(a){const st=isLive(a)&&decayState(a);return !!st&&!st.known}
 // The bank of decay protection as of the latest reading — what decayDays counts
 // down from, and what the worker's daily alert check carries forward.
 function decayState(a){
@@ -585,17 +594,30 @@ function decayState(a){
   // back to where this stretch at Diamond and up began (a lower tier, or a new season)
   let i=pts.length-1;
   while(i>0&&DECAY_RULES[pts[i-1].tier]&&pts[i-1].g<=pts[i].g)i--;
-  let rule=DECAY_RULES[pts[i].tier], bank=rule.cap;
-  for(let k=i+1;k<pts.length;k++){
-    const r=DECAY_RULES[pts[k].tier];
-    if(r.cap!==rule.cap){rule=r;bank=r.cap}   // promoted to Master or dropped to Diamond: that tier's own start
-    const half=(pts[k].t-pts[k-1].t)/D/2, games=Math.max(0,pts[k].g-pts[k-1].g);
-    bank=Math.max(0,bank-half);
-    if(games)bank=Math.min(rule.cap,bank+games*rule.per);
-    bank=Math.max(0,bank-half);
+  /* Seen reaching this stretch, the account starts it with a full bank. First seen
+     already in it, the bank could be anything: it was taken as full, so a Diamond
+     account added after a month away looked safe for four weeks. Walk it from an
+     empty bank and from a full one; once they agree (enough games filled it) the
+     number is known. Until then it is unknown, unless the days the client shows
+     were typed in, which start the walk from that moment. */
+  let rule=DECAY_RULES[pts[i].tier], lo=i>0?rule.cap:0, hi=rule.cap;
+  let walk=pts.slice(i);
+  const set=a.decaySet;
+  if(set&&+set.at>=pts[i].t){
+    let j=i;while(j+1<pts.length&&pts[j+1].t<=+set.at)j++;
+    rule=DECAY_RULES[pts[j].tier];
+    lo=hi=Math.max(0,Math.min(rule.cap,Number(set.days)||0));
+    walk=[{...pts[j],t:+set.at},...pts.slice(j+1)];
   }
-  const last=pts[pts.length-1];
-  return{bank,at:last.t,games:last.g,tier:last.tier};
+  const step=(b,half,games,rl)=>{b=Math.max(0,b-half);if(games)b=Math.min(rl.cap,b+games*rl.per);return Math.max(0,b-half)};
+  for(let k=1;k<walk.length;k++){
+    const r=DECAY_RULES[walk[k].tier];
+    if(r.cap!==rule.cap){rule=r;lo=hi=r.cap}   // promoted to Master or dropped to Diamond: that tier's own start
+    const half=Math.max(0,walk[k].t-walk[k-1].t)/D/2, games=Math.max(0,walk[k].g-walk[k-1].g);
+    lo=step(lo,half,games,rule);hi=step(hi,half,games,rule);
+  }
+  const last=walk[walk.length-1];
+  return{bank:hi,lo,known:hi-lo<0.5,at:last.t,games:last.g,tier:last.tier};
 }
 /* Building an account: ranked opens at level 30 (and 20 champions owned, which no
    source shows). Until then the level is the account's progress; at 30 and still
@@ -623,7 +645,22 @@ function levelTrackHTML(a){
     +`<div class="lvt-bar" role="img" aria-label="Level ${lv} of 30"><i style="width:${pct(lv)}"></i><b style="left:${pct(10)}"></b><b style="left:${pct(20)}"></b></div>`
     +`<div class="lvt-ax"><span>1</span><span style="left:${pct(10)}">10</span><span style="left:${pct(20)}">20</span><span>30</span></div></div>`;
 }
-function isReadyForRanked(a){const s=a.stats;return isLive(a)&&!!s&&s.found!==false&&!isRanked(a)&&Number(s.level)>=30&&!lastSeasonRank(a)}
+/* Ranked opens at level 30 with 20 champions owned and 10 Swiftplay or Normal Draft
+   games (Riot Support, "Unlocking game modes"). The level is read; the champions are
+   what was written under Champions owned, and a level 30 account with 8 of them
+   used to say "Ready for ranked" all the same. The games the app can't see, and an
+   account has almost always played them long before level 30. */
+function champsToRanked(a){
+  const own=Number(a.info&&a.info.owned);
+  return Number.isFinite(own)&&own>0?Math.max(0,20-own):null;  // null: not written down
+}
+function readyHTML(a){
+  const left=champsToRanked(a);
+  if(left===0)return`<span class="ready" title="Level 30 and 20 or more champions owned. Ranked also needs 10 Swiftplay or Normal Draft games, which an account has nearly always played by now.">Ready for ranked</span>`;
+  if(left)return`<span class="ready-not" title="Ranked opens at level 30 with 20 champions owned. This account has ${20-left}.">Level 30 · ${left} champion${left===1?"":"s"} to go</span>`;
+  return`<span class="ready-q" title="Ranked opens at level 30 with 20 champions owned. Add Champions owned under More details and this says which.">Ready if 20 champions owned</span>`;
+}
+function isReadyForRanked(a){const s=a.stats;return isLive(a)&&!!s&&s.found!==false&&!isRanked(a)&&Number(s.level)>=30&&!lastSeasonRank(a)&&!(champsToRanked(a)>0)}  // not known to be short of champions
 // days are floored, so 0 is "less than one left" — "~0d" read as already gone
 function decayIn(d){return d<1?"<1d":"~"+d+"d"}
 function decayRisk(a){const d=decayDays(a);return isLive(a)&&d!==null&&d<=7}
@@ -940,7 +977,7 @@ function savedAgain(){
   delete b.dataset.kind;b.classList.remove("show");b.textContent="";
 }
 // (this runs before $ is defined further down)
-document.getElementById("banner").addEventListener("click",e=>{if(e.target.closest("#bannerExport"))doExport()});
+document.getElementById("banner").addEventListener("click",e=>{if(e.target.closest("#bannerExport"))backupNow()});
 /* Report a change only once it is actually on disk. saveDB() answers, and it
    toasts its own "Saving failed (storage error)" — but a caller that fires its
    own "Archived" into the same toast a line later paints straight over that
@@ -1160,6 +1197,7 @@ const ICON={
   note:'<path d="M6.5 3H18a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3z"/><line x1="8" y1="8.5" x2="16" y2="8.5"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="15.5" x2="13" y2="15.5"/>',
   // the stale timestamp's warning, drawn so it looks the same on every system
   alert:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   /* A hot streak. It was a 🔥 emoji, and the flame is the right picture — it is the
      emoji part that was wrong: a cartoon on one phone, a flat glyph on another. Same
      flame, drawn, so it looks one way everywhere and still runs warm. */
@@ -1185,7 +1223,7 @@ function icon(name,cls){return `<svg class="ico${cls?" "+cls:""}" viewBox="0 0 2
    the only mark, over ten lines of plain words: two menus, two styles. */
 function setMenuItem(b,ic,label){setHTML(b,icon(ic)+`<span>${esc(label)}</span>`)}
 const MORE_MENU_ICONS={bSettings:"gear",bBulkAdd:"plus",bShare:"link",bNewSeason:"reset",bStreamer:"eyeOff",
-  bExportEnc:"lock",bExport:"download",bExportCsv:"download",bImport:"upload",bImportCsv:"upload",bDeleteAll:"trash"};
+  bExportEnc:"lock",bImport:"upload",bImportCsv:"upload",bDeleteAll:"trash"};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 // data-id and querySelector both need the id to be inert. esc() for attributes;
 // CSS.escape for selectors — a poisoned id in localStorage used to break out of
@@ -1223,6 +1261,7 @@ function sanitizeAccount(a){
   if(a.puuid!=null&&!validPuuid(a.puuid))delete a.puuid;
   if(a.mastery!=null){a.mastery=normMastery(a.mastery);if(!a.mastery)delete a.mastery}
   if(a.masteryAt!=null&&!(Number(a.masteryAt)>0))delete a.masteryAt;
+  if("decaySet" in a){const d=a.decaySet;if(!d||typeof d!=="object"||!Number.isFinite(+d.days)||+d.days<0||+d.days>28||!(+d.at>0))delete a.decaySet;else a.decaySet={days:+d.days,at:+d.at}}
   if(a.recent!=null){a.recent=normRecent(a.recent);if(!a.recent)delete a.recent}
   if(a.art!=null){a.art=normArt(a.art);if(!a.art)delete a.art}
   if("artOp" in a){const n=normArtOp(a.artOp);if(n==null)delete a.artOp;else a.artOp=n}
@@ -1761,7 +1800,7 @@ function watchUrl(){
   try{const u=new URL(cfg.backendUrl);u.pathname=u.pathname.replace(/\/?$/,"/watch");u.search="";return u.href}catch(e){return""}
 }
 function watchList(){
-  return accounts.filter(a=>isLive(a)&&isRanked(a)).map(a=>{const st=decayState(a);return st?{a,st}:null}).filter(Boolean)
+  return accounts.filter(a=>isLive(a)&&isRanked(a)).map(a=>{const st=decayState(a);return st&&st.known?{a,st}:null}).filter(Boolean)
     .sort((x,y)=>(x.st.bank-(Date.now()-x.st.at)/864e5)-(y.st.bank-(Date.now()-y.st.at)/864e5)).slice(0,20)
     .map(({a,st})=>({name:a.gameName,tag:a.tagLine,region:(REGIONS[a.region]||REGIONS.EUW).opgg,puuid:validPuuid(a.puuid)?a.puuid:undefined,
       label:a.label||undefined,tier:st.tier,division:a.stats.division||null,lp:a.stats.lp??null,games:st.games,bank:Math.round(st.bank*100)/100,at:st.at}));
@@ -2059,7 +2098,9 @@ async function copyText(v,label,sensitive,quiet){
       document.body.removeChild(ta);
     }catch(e2){}
   }
-  const said=ok?label+" copied"+(sensitive?". Clears from the clipboard in 30s":""):"Copy failed. Copy it by hand";
+  // "Clears in 30s" promised what the browser decides: a page out of focus can't
+  // write to the clipboard, and clipboard history keeps its own copy regardless
+  const said=ok?label+" copied"+(sensitive?". Cleared after 30s if the browser allows":""):"Copy failed. Copy it by hand";
   if(ok&&quiet){const sr=$("srSay");if(sr){sr.textContent="";requestAnimationFrame(()=>{sr.textContent=said})}}
   else toast(said);
   if(!ok)return false;
@@ -2117,8 +2158,11 @@ const LOGIN_ICON={"Copy username":"user","Copy password":"key","Add login":"plus
 function loginButtonsHTML(a,open){
   const both=a.login&&a.password, next=both&&loginSeq.has(a.id), fl=loginFlash.get(a.id);
   const label=next||(!a.login&&a.password)?"Copy password":a.login?"Copy username":"Add login";
+  // once the password is out, the tip says what clearing it can and can't do
+  const tip=fl&&fl.pw?"Cleared from the clipboard after 30 seconds if the browser allows. Clipboard history (Windows+V) keeps its own copy."
+    :both?"Copies the username, then the password":"Copies it to paste into the Riot client";
   const main=a.login||a.password
-    ?`<button data-act="copyseq" class="a-login${fl?" copied":""}" title="${both?"Copies the username, then the password":"Copies it to paste into the Riot client"}">${fl?icon("check")+(fl.pw?" Copied, clears in 30s":" Username copied"):icon(LOGIN_ICON[label])+" "+label}</button>`
+    ?`<button data-act="copyseq" class="a-login${fl?" copied":""}" title="${tip}">${fl?icon("check")+(fl.pw?" Copied, clears in 30s":" Username copied"):icon(LOGIN_ICON[label])+" "+label}</button>`
     :`<button data-act="addlogin" class="a-login" title="Save the username and password for this account">${icon(LOGIN_ICON[label])} ${label}</button>`;
   const eye=a.login||a.password||a.email||a.birthdate
     ?`<button data-act="login" class="c-lgn${open?" on":""}" aria-pressed="${open}" title="${open?"Hide":"Show"} the saved login" aria-label="${open?"Hide":"Show"} the saved login">${icon(open?"eyeOff":"eye")}</button>`:"";
@@ -3093,7 +3137,14 @@ function applyStats(acc,s){
     const sameRank=at&&at.tier===(s.tier||"").toUpperCase()&&at.lp===s.lp
       &&(at.division||null)===(s.division||null);
     let when=(sameRank&&at.t<=s.updatedAt)?at.t:s.updatedAt;
-    if(prev&&prev.tier===s.tier&&prev.division===s.division&&prev.lp===s.lp){
+    /* Games with no LP to show for them (two wins and two losses, or losses at 0 LP)
+       were written onto the previous point, which kept its old date: four games
+       played today sat on a point from three weeks ago, so This week, last played
+       and the decay bank all put them three weeks back. They get a point of their
+       own, dated by this check. */
+    const played=!!prev&&s.wins!=null&&s.losses!=null&&prev.w!=null&&prev.l!=null
+      &&(Number(s.wins)||0)+(Number(s.losses)||0)!==(Number(prev.w)||0)+(Number(prev.l)||0);
+    if(prev&&prev.tier===s.tier&&prev.division===s.division&&prev.lp===s.lp&&!played){
       // Only slide the stamp *earlier* when lpAt corrected a reached-date. A later
       // refresh without lpAt used to drag the point forward to "now" and undo it.
       const floor=hist.length>=2?(+hist[hist.length-2].t||0):0;
@@ -3107,6 +3158,7 @@ function applyStats(acc,s){
       // under that day without putting the new rank behind history. Advance one
       // millisecond past the previous stamp so order is preserved even when
       // updatedAt itself is also somehow earlier (manual entry mid-flight).
+      if(played&&prev.tier===s.tier&&prev.division===s.division&&prev.lp===s.lp)when=s.updatedAt;
       if(prev&&when<=(+prev.t||0))when=(+prev.t||0)+1;
       // The tier stored here is the one op.gg reported at that moment, and it is
       // never recomputed — an account that was Challenger in March stays
@@ -3138,7 +3190,9 @@ function applyStats(acc,s){
     const hist=acc.history=acc.history||[];
     const prev=hist[hist.length-1];
     let when=s.updatedAt||Date.now();
-    if(prev&&(prev.tier||"").toUpperCase()==="UNRANKED"){
+    const played=!!prev&&s.wins!=null&&s.losses!=null&&prev.w!=null&&prev.l!=null
+      &&(Number(s.wins)||0)+(Number(s.losses)||0)!==(Number(prev.w)||0)+(Number(prev.l)||0);
+    if(prev&&(prev.tier||"").toUpperCase()==="UNRANKED"&&!played){
       if(when>(+prev.t||0)||hist.length<2)prev.t=when;
       if(s.wins!=null)prev.w=Number(s.wins)||0;
       if(s.losses!=null)prev.l=Number(s.losses)||0;
@@ -3459,6 +3513,20 @@ function dayAgo(t){
   return n<=0?"today":n===1?"yesterday":n+" days ago";
 }
 function isoDay(t){const d=new Date(+t),p=v=>String(v).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())}
+/* The days of decay protection, as the League client shows them (Diamond and up,
+   on the Ranked tab). From now on the estimate starts from that number. */
+function askDecayDays(a){
+  const st=decayState(a);if(!st)return;
+  const cap=DECAY_RULES[st.tier].cap;
+  ask({title:"Decay days banked",body:"The League client shows them for Diamond and up. Type in the number it gives for "+plainName(a)+" (0 to "+cap+").",
+    fields:[{label:"Days banked",type:"number"}],ok:"Save",
+    check:v=>{const n=Number(v[0]);return v[0].trim()===""||!Number.isInteger(n)||n<0||n>cap?"A whole number from 0 to "+cap:""}})
+    .then(v=>{
+      if(!v)return;
+      a.decaySet={days:Number(v[0]),at:Date.now()};
+      renderCard(a.id);renderDash();saveThen("Decay days saved");
+    });
+}
 function markPlayed(id){
   const a=accounts.find(x=>x.id===id); if(!a)return;
   openMore.delete(id);
@@ -3517,27 +3585,38 @@ async function newSeasonAll(){
    which the band over the grid already says: the same week however often the
    app is opened. Like Group climb, an account first checked during the week
    counts from that check, and a new season inside the week starts it afresh
-   rather than reading as a fall to Iron. */
+   rather than reading as a fall to Iron.
+   It measures from the last reading before the week. When that reading is more
+   than two days older than the week, nothing says how much of the change since
+   happened inside it: +60 across eighteen days was all put in "This week". Such
+   an account counts from its first reading inside the week, and the tile names
+   what it left out. */
 function weekRecap(pool,now=Date.now()){
-  const from=now-7*86400000;
-  let lp=0,games=0,moved=0,best=null;
+  const from=now-7*86400000, near=from-2*86400000;
+  let lp=0,games=0,moved=0,best=null;const left=[];
   for(const a of pool||[]){
     const pts=(a.history||[]).filter(h=>+h.t&&+h.t<=now&&ladderLP(h)!=null).sort((x,y)=>x.t-y.t);
     if(!pts.length)continue;
     const last=pts[pts.length-1];
     if(last.t<from)continue; // not checked this week: no telling what it did
-    let start=pts[0];
+    let start=pts[0],si=0;
     for(let i=0;i<pts.length;i++){
-      if(pts[i].t<=from)start=pts[i];
-      else if(i&&seasonBreak(pts[i-1],pts[i]))start=pts[i];
+      if(pts[i].t<=from){start=pts[i];si=i}
+      else if(i&&seasonBreak(pts[i-1],pts[i])){start=pts[i];si=i}
     }
-    if(start===last)continue;
+    if(start.t<near){
+      const first=pts[si+1];
+      if(first&&!seasonBreak(start,first)&&(ladderLP(first)!==ladderLP(start)||(first.w!=null&&start.w!=null&&first.w+first.l!==start.w+start.l)))
+        left.push({a,since:start.t});
+      start=first;
+    }
+    if(!start||start===last)continue;
     const d=ladderLP(last)-ladderLP(start);
     lp+=d;moved++;
     if(last.w!=null&&last.l!=null&&start.w!=null&&start.l!=null)games+=Math.max(0,(last.w+last.l)-(start.w+start.l));
     if(d>0&&(!best||d>best.d))best={a,d:Math.round(d)};
   }
-  return moved?{lp:Math.round(lp),games,moved,best}:null;
+  return moved||left.length?{lp:Math.round(lp),games,moved,best,left}:null;
 }
 function poolLpTrend(pool){
   // Average absolute ladder position across the counted pool (same scale as the
@@ -4430,9 +4509,13 @@ function renderDash(){
       /* Two LP figures sat side by side here, +286 this week and +246 for the group,
          and read as a contradiction: this one is a total across the accounts, the
          group's is an average per account over a longer stretch. Each says which. */
-      const note="total of "+week.moved+" account"+(week.moved===1?"":"s")
+      const note=(week.moved?"total of "+week.moved+" account"+(week.moved===1?"":"s")
         +(week.games?" · "+week.games+" game"+(week.games===1?"":"s"):"")
-        +(week.best?" · best "+nameOf(week.best.a)+" +"+week.best.d:"");
+        +(week.best?" · best "+nameOf(week.best.a)+" +"+week.best.d:""):"")
+        // its change since an older reading can't be put inside the week
+        +(week.left.length?(week.moved?" · ":"")+"leaves out "+(week.left.length===1
+          ?nameOf(week.left[0].a)+": no reading between "+fmtDate(isoDay(week.left[0].since))+" and this week"
+          :week.left.length+" accounts with no reading near the week's start"):"");
       const inner=`<div class="k">This week</div><div class="v">${week.lp>0?"+":week.lp<0?"−":""}${fmtN(Math.abs(week.lp))} <small>LP</small></div><div class="s-note">${note}</div>`;
       return week.best?`<button class="stat stat-b" id="weekStat" data-next="${idAttr(week.best.a.id)}" title="The last seven days across the counted accounts. Click to see the best climber">${inner}</button>`
         :`<div class="stat" id="weekStat" title="The last seven days across the counted accounts">${inner}</div>`;
@@ -4490,7 +4573,7 @@ function renderBackupNote(){
    asks first whenever logins are in it) when there is not. */
 function wireBkNow(el){
   const bkNow=el.querySelector("#bkNow");
-  if(bkNow)bkNow.onclick=()=>{vaultPassword?doExportEnc():doExport()};
+  if(bkNow)bkNow.onclick=backupNow;
 }
 /* The figures are a grid that fits as many as it can per row, and how many there
    are depends on the vault (six to eleven). Eight at 1024px came out six and two:
@@ -5127,8 +5210,10 @@ function buildSnapshot(o){
   const list=snapAccounts(o.which).slice(0,SNAP_MAX_ACC).map(a=>{
     const s=a.stats&&a.stats.found!==false?a.stats:null, x={};
     const rid=(a.gameName||"")+"#"+(a.tagLine||"");
-    x.n=(a.label||"").trim().slice(0,40)||(o.ids?rid.slice(0,40):"Account "+(++k));
-    if(o.ids&&a.label)x.i=rid.slice(0,40);
+    // a label can name its owner as surely as a Riot ID, so it can stay home too
+    const lab=o.labels===false?"":(a.label||"").trim().slice(0,40);
+    x.n=lab||(o.ids?rid.slice(0,40):"Account "+(++k));
+    if(o.ids&&lab)x.i=rid.slice(0,40);
     if(REGIONS[a.region])x.r=a.region;
     const rk=isRanked(a)?snapRank(s):null;
     if(rk){
@@ -5309,8 +5394,10 @@ window.addEventListener("hashchange",()=>{
 /* ---- the share window ---- */
 const share={which:"ranked",gen:0,url:""};
 function shareCounts(){return{ranked:snapAccounts("ranked").length,fav:snapAccounts("fav").length,sel:snapAccounts("sel").length,all:snapAccounts("all").length}}
+/* The preview turned Share away with a toast, so the one place to try it out before
+   sending your own accounts couldn't show what a recipient sees. Example data is
+   harmless to share; Preview opens the page it makes. */
 function openShare(){
-  if(previewMode){toast("Exit preview first. This is example data, not your accounts");return}
   if(!accounts.some(a=>!a.archived)){toast("Add an account first. There is nothing to share yet");return}
   closeAllPanels();
   const n=shareCounts();
@@ -5321,7 +5408,7 @@ function openShare(){
 }
 function closeShare(){share.gen++;const m=$("shareModal");if(m)m.classList.add("hidden")}
 function shareOpts(){
-  return{which:share.which,title:$("shName").value||"My League accounts",ids:$("shIds").checked,art:$("shArt").checked,
+  return{which:share.which,title:$("shName").value||"My League accounts",ids:$("shIds").checked,labels:$("shLabels").checked,art:$("shArt").checked,
     hist:$("shHist").checked,notes:$("shNotes").checked};
 }
 function renderShare(){
@@ -5342,7 +5429,7 @@ async function updateShareLink(){
   $("shSize").textContent=Math.min(count,SNAP_MAX_ACC)+" account"+(count===1?"":"s")+" · "+kb+" KB link"+(count>SNAP_MAX_ACC?" (the first "+SNAP_MAX_ACC+")":"");
 }
 $("shWhich").addEventListener("click",e=>{const b=e.target.closest("[data-which]");if(!b||b.disabled)return;share.which=b.dataset.which;renderShare()});
-for(const id of["shIds","shArt","shHist","shNotes"])$(id).addEventListener("change",updateShareLink);
+for(const id of["shIds","shLabels","shArt","shHist","shNotes"])$(id).addEventListener("change",updateShareLink);
 $("shName").addEventListener("input",updateShareLink);
 $("shCopy").addEventListener("click",async()=>{await updateShareLink();if(share.url)copyText(share.url,"Snapshot link")});
 $("shOpen").addEventListener("click",async()=>{await updateShareLink();if(share.local)window.open(share.local,"_blank","noopener")});
@@ -5927,12 +6014,22 @@ function goalHTML(a){
    figure used to say them a second time. The pace ("+20 LP/day") is in the chart's
    tip on the newest point (paceText). */
 function lpChangeHTML(a){
-  const hist=a.history||[], dv=freshDelta(a);
-  if(!dv)return "";
-  const last=hist[hist.length-1], g=gamesSince(hist), games=g&&g.to===last.t?wlText(g.w,g.l)+" · ":"";
+  const hist=a.history||[], dv=freshDelta(a), last=hist[hist.length-1];
+  if(!last)return "";
+  const g=gamesSince(hist), games=g&&g.to===last.t?wlText(g.w,g.l)+" · ":"";
   const title="The change the last new reading found, "+fmtDate(isoDay(last.t));
+  /* "+60 LP · today" after eighteen days without a reading said it all happened
+     today. With the reading before more than two days back, it says the span. */
+  const before=hist[hist.length-2];
+  const when=before&&(+last.t||0)-(+before.t||0)>2*864e5?"since "+fmtDate(isoDay(before.t)).replace(/ \d{4}$/,""):dayAgo(last.t);
+  // games that left the LP where it was are news too: "±0 LP · 2W 2L · today"
+  if(!dv){
+    if(!games||ladderLP(last)==null||Date.now()-(+last.t||0)>DELTA_FOR)return "";
+    return '<span class="delta" title="'+esc(title)+'">±0 LP</span>'
+      +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+when)}</span></span>`;
+  }
   return '<span class="delta '+(dv>0?"d-up":"d-down")+'" title="'+esc(title)+'">'+(dv>0?"▲ +":"▼ -")+fmtN(Math.abs(dv))+' LP</span>'
-    +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+dayAgo(last.t))}</span></span>`;
+    +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+when)}</span></span>`;
 }
 /* A phone's list row is the name and the rank: the Riot ID, the record, the change
    and the goal are columns it has no room for. Opened, it showed none of them
@@ -5986,7 +6083,7 @@ function cardHTML(a,i){
       const why=`Estimated from the games seen between checks. A ranked game banks ${r.per===1?"1 day":r.per+" days"}, up to ${r.cap}; past that the account loses ${r.lp} LP a day.`;
       signals.push(dd<0?`<span class="delta d-down" title="${esc(why)}">${icon("alert")} Decaying</span>`
         :`<span class="delta d-warn" title="${esc(why)}">${icon("alert")} Decay in ${decayIn(dd)}</span>`);
-    }
+    }else if(!dead&&decayUnknown(a))signals.push(`<button type="button" class="delta d-unk" data-act="decayset" title="First seen at this rank, so the days of decay protection it has banked are not known yet. A few ranked games will tell, or type in what the client shows.">Decay days unknown</button>`);
   }
   {const st=!dead&&streakOf(a);if(st)signals.push(`<span class="delta ${st.win?"d-up":"d-down"} streak" title="The last ${st.n} ranked games were all ${st.win?"wins":"losses"}">${st.n}${st.win?"W":"L"} streak</span>`)}
   {
@@ -6029,7 +6126,7 @@ function cardHTML(a,i){
   else if(!hasReading(s))rankBlock=`<div class="rk c-unchecked">${noRankLabel(a)}</div>`+checkRankHTML(a);
   else if(s.found===false)rankBlock=fixIdHTML();
   else if(levelLed)rankBlock=`<div class="rk c-lvl">Level <span class="rk-lp">${esc(s.level)}</span></div>
-    ${s.level>=30?`<div class="wl"><span class="ready" title="Level 30 reached. Ranked also needs 20 champions owned, which the app cannot see.">Ready for ranked</span></div>`:""}`;
+    ${s.level>=30?`<div class="wl">${readyHTML(a)}</div>`:""}`;
   else if(prevSeason)rankBlock=`<div class="rk c-unplaced">Not placed yet this season</div><div class="wl c-lastseason">${prevSeason}</div>`;
   else if(!isRanked(a))rankBlock=`<div class="rk" style="color:${col}"><span class="rk-main"><span class="rk-t">Unranked</span></span></div>
     <div class="wl">${total>0?wlTxt+(wr!==null?` · <span class="wrv ${wr>=50?"wr-good":""}">${wr}% WR</span>${wrTr}`:""):"No ranked games found"}</div>`;
@@ -6193,6 +6290,7 @@ function cardMenuHTML(a){
     +`<a class="cm-link" href="${dpm}" target="_blank" rel="noreferrer" role="menuitem">${icon("external")}<span>dpm.lol</span></a>`
     +grp("Mark")
     +it("played","check","Played today",' title="Mark that you played on this account today"')
+    +(decayState(a)?it("decayset","clock","Decay days…",' title="Type in the days banked the League client shows"'):"")
     +it("flag","flag",a.flagged?"Clear the flag":"Flag for attention")
     +it("compare","compare","Compare…")
     /* Twelve actions under five headings. "Season reset…" is about the rank and
@@ -6412,7 +6510,9 @@ function renderGrid(){
        Now it says what the app is for in three steps, and both ways in are buttons
        of their own: start for real, or look around first. */
     setHTML(grid,`<div class="hx" data-k="empty" style="grid-column:1/-1"><div class="hx-in empty welcome"><div class="d"><span class="brand-mark" aria-hidden="true"></span></div>`
-      +`<h2 class="wl-t">No accounts yet</h2><p class="wl-s">Add your accounts to keep their ranks and logins in one place.</p>`
+      /* It led with "ranks and logins", and the name already makes some expect a tool that
+         finds smurfs: the first lines say what it tracks, and that a Riot ID is enough */
+      +`<h2 class="wl-t">Track your League accounts in one place</h2><p class="wl-s">Ranks and LP history for each of them, and its login if you want it here. A Riot ID is all it takes: no login needed.</p>`
       +`<ol class="wl-steps"><li><span class="wl-n">1</span><b>Add an account</b><span>Its Riot ID and region. The login is optional.</span></li>`
       +`<li><span class="wl-n">2</span><b>Check its rank</b><span>Free and automatic, read from op.gg. No key needed.</span></li>`
       +`<li><span class="wl-n">3</span><b>Log in fast</b><span>Copy username, then Copy password: one click each, on the card.</span></li></ol>`
@@ -6451,7 +6551,7 @@ function renderGrid(){
   // patching keeps a focused textarea alive, so this is normally a no-op — it
   // only matters if the note block was structurally replaced rather than patched
   if(editingNote)focusNoteEditor(grid);
-  document.title=accounts.length?"Smurf Tracker ("+accounts.length+")":"Smurf Tracker";
+  document.title=accounts.length?"Smurf Tracker ("+accounts.length+")":"Smurf Tracker: your League accounts, ranks and LP history";
   // "N need a refresh" is in the header's status line now (renderRibbon), with the
   // other states; the toolbar keeps the count and the actions.
   /* Out of what this view holds: archived accounts are a view of their own, so
@@ -6847,13 +6947,25 @@ function clearFieldError(id){
 }
 function clearFormErrors(){clearFieldError("fName");clearFieldError("fTag")}
 /* What happens to the password, under the box: it was the placeholder, in the
-   password's monospace, gone at the first letter. Without a master password the
-   line offers to set one; leaving a form with typing in it asks first. */
+   password's monospace, gone at the first letter. A password is only saved
+   encrypted now; without a master password the line says saving asks for one. */
 function renderPassNote(){
   const el=$("fPassNote");
-  el.classList.toggle("open",!vaultPassword);
   setHTML(el,vaultPassword?`${icon("lock")}<span>Encrypted with your master password</span>`
-    :`<span>Saved in this browser without encryption.</span><button type="button" class="f-link" id="fSetMaster">Set a master password</button>`);
+    :`${icon("lock")}<span>Kept encrypted: saving a new password asks you to choose a master password first</span>`);
+}
+/* The app warned that a password would be saved without encryption, and saved it.
+   On a gaming PC, where the malware that goes after browser data is common, a vault
+   in plain text is the thing it reads. A new or changed password now waits for a
+   master password, asked for right here; the account saves once it is set. A vault
+   saved before this, or a backup imported, still loads with its passwords as they
+   are (the lock prompt keeps asking about those). */
+function askMasterForPassword(){
+  return ask({title:"Choose a master password",
+    body:"Passwords are kept encrypted, and this unlocks them when you open the app. Face ID, a fingerprint or Windows Hello can stand in for it once set up in Settings › Security. It can't be recovered if lost.",
+    fields:[{label:"Master password",type:"password",ac:"new-password"},{label:"The same again",type:"password",ac:"new-password"}],
+    check:v=>v[0].length<4?"At least 4 characters":v[0]!==v[1]?"The two passwords don't match":"",ok:"Set it and save"})
+    .then(v=>v?setVaultPassword(v[0]):false);
 }
 function closeForm(){$("form").classList.add("hidden");editingId=null}
 /* Only "Set a master password" asked before dropping what the form held. Escape,
@@ -6915,12 +7027,6 @@ $("fMoreBtn").addEventListener("click",e=>{
      Not scrolled to: the box clips while it grows, and the field is just below. */
   if(on&&e.detail===0)$("fLabel").focus({preventScroll:true});
 });
-$("fPassNote").addEventListener("click",async e=>{
-  if(!e.target.closest("#fSetMaster"))return;
-  if(formDirty()&&!await leaveForm())return;
-  openSettings("security");
-  setTimeout(()=>{const f=$("sVaultPass");if(f){f.scrollIntoView&&f.scrollIntoView({block:"center"});f.focus()}},60);
-});
 $("fTag").addEventListener("input",regionFromTagField);
 $("fRegion").addEventListener("change",()=>{$("fRegion").dataset.picked="1"});
 function submitForm(){
@@ -6944,6 +7050,17 @@ function submitForm(){
       &&a.tagLine.toLowerCase()===tagLine.toLowerCase()
       &&a.region===$("fRegion").value);
     if(dup&&!(previewMode&&!editingId)){fieldError("fName","Already in the vault as "+plainName(dup));$("fName").focus();return}
+  }
+  // a new or changed password is saved encrypted or not at all (see askMasterForPassword)
+  {
+    const pw=$("fPass").value, was=editingId?((accounts.find(x=>x.id===editingId)||{}).password||""):"";
+    if(pw&&pw!==was&&!vaultPassword&&!(previewMode&&editingId)){
+      askMasterForPassword().then(ok=>{
+        if(ok)submitForm();
+        else if(!$("form").classList.contains("hidden"))toast("Not saved yet: choose a master password, or empty the password box to save the account without it");
+      });
+      return;
+    }
   }
   // the first account of your own: the example data makes way for it
   if(previewMode&&!editingId){previewMode=false;accounts=[]}
@@ -7422,6 +7539,14 @@ function downloadBlob(blob,filename){
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 }
+/* What every "Back up" shortcut does: the setup step, the reminder, the iPhone note,
+   the storage banner and Ctrl K. Without a master password they all made the
+   plaintext file, though an encrypted backup can carry a password of its own. Now
+   anything private in the vault (a login, password, email or date of birth) gets
+   the encrypted backup; Riot IDs and ranks alone have nothing to hide, and back up
+   in one click. */
+function hasPrivate(){return accounts.some(a=>a.password||a.login||a.email||a.birthdate)}
+function backupNow(){return vaultPassword||hasPrivate()?doExportEnc():doExport()}
 async function doExport(){
   if(previewMode){toast("Exit preview before exporting. This is example data, not your vault");return}
   const hasSecrets=accounts.some(a=>a.password||a.login||a.email);
@@ -8137,6 +8262,7 @@ $("settings").querySelector(".stabs").addEventListener("keydown",e=>{
   e.preventDefault();settingsTab(SETTINGS_TABS[(to+SETTINGS_TABS.length)%SETTINGS_TABS.length],true);
 });
 // the backup buttons in Settings do what their twins in the ⋯ menu do
+for(const id of ["bExport","bExportCsv"])$(id).addEventListener("click",()=>setTimeout(updateBackupLast,0));
 for(const b of document.querySelectorAll("#settings [data-proxy]"))b.addEventListener("click",()=>{
   const t=$(b.dataset.proxy);if(t)t.click();setTimeout(updateBackupLast,0);
 });
@@ -8453,7 +8579,7 @@ $("bHelpClose").addEventListener("click",()=>{$("help").classList.add("hidden");
 $("bExport").addEventListener("click",doExport);
 $("iosBand").addEventListener("click",e=>{
   const b=e.target.closest("[data-ios]");if(!b)return;
-  if(b.dataset.ios==="backup"){doExport();return}
+  if(b.dataset.ios==="backup"){backupNow();return}
   cfg.iosHintSeen=true;saveCfg();renderIosBand();renderBackupNote();   // the quieter reminder takes over
 });
 $("sBackend").addEventListener("change",updateBackendStatus);
@@ -8789,7 +8915,7 @@ function palCommands(){
     {k:"password check security reused weak leak pwned",n:"Password check-up",s:"Passwords used twice, weak, or in a data leak",i:"alert",run:()=>openSettings("security")},
     {k:"newseason",n:"New season",s:"Move every ranked account's rank into Past seasons",i:"refresh",run:()=>newSeasonAll()},
     {k:"streamer",n:"Streamer mode",s:"Hide Riot IDs, logins, emails and notes on screen (H)",i:"eye",run:()=>setStreamer(!streamerOn())},
-    {k:"export backup",n:"Export backup",s:"Download the vault as JSON",i:"clipboard",run:()=>doExport()},
+    {k:"export backup",n:"Back up",s:"Download a backup, encrypted when it holds logins",i:"clipboard",run:()=>backupNow()},
     {k:"help",n:"Help",s:"How this works",i:"note",run:()=>$("bHelp").click()},
   ];
 }
@@ -8811,7 +8937,7 @@ function palResults(q){
      the password was then Login, Copy — the clicks this window exists to save. */
   const top=s&&accs[0], keys=[];
   if(top&&top.login)keys.push({type:"key",c:{n:"Copy username",s:plainName(top),i:"user",run:()=>copyText(top.login,"Username")}});
-  if(top&&top.password)keys.push({type:"key",c:{n:"Copy password",s:plainName(top)+" · clears from the clipboard in 30s",i:"key",run:()=>copyText(top.password,"Password",true)}});
+  if(top&&top.password)keys.push({type:"key",c:{n:"Copy password",s:plainName(top)+" · cleared after 30s if the browser allows",i:"key",run:()=>copyText(top.password,"Password",true)}});
   return accs.slice(0,8).map(a=>({type:"acc",a})).concat(keys,cmds.slice(0,6).map(c=>({type:"cmd",c})));
 }
 function renderPalette(){
@@ -8932,7 +9058,7 @@ $("setup").addEventListener("click",e=>{
   if(a==="add")openForm();
   else if(a==="check")$("bCheckAll").click();
   else if(a==="lock"){openSettings("security");setTimeout(()=>{const f=$("sVaultPass");if(f){f.scrollIntoView&&f.scrollIntoView({block:"center"});f.focus()}},60)}
-  else if(a==="backup")vaultPassword?doExportEnc():doExport();
+  else if(a==="backup")backupNow();
   else if(a==="hide"){cfg.setupHidden=true;saveCfg();renderSetup()}
 });
 $("chips").addEventListener("click",e=>{
@@ -9234,6 +9360,7 @@ async function onCardClick(e){
   else if(act==="copymail")copyText(acc.email,"Email",false,true).then(ok=>{if(ok)flashCopied(btn)});
   else if(act==="copybirth")copyText(acc.birthdate,"Date of birth",false,true).then(ok=>{if(ok)flashCopied(btn)});
   else if(act==="played"){markPlayed(id)}
+  else if(act==="decayset"){openMore.delete(id);askDecayDays(acc)}
   else if(act==="compare"){openMore.delete(id);startCompare(id)}
   else if(act==="seasonreset"){
     const inRank=!!e.target.closest("#rankModal");

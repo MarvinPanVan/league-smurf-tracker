@@ -1511,7 +1511,14 @@
   /* the warning colour, not an amber of its own: a hard-coded hex sat a shade off --warn,
      so "Decay in ~7d" and "No 2-step" were two different yellows on one card */
   .d-warn{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,transparent)}
+  /* the decay bank nobody has seen yet: a question, not a warning, and the way to answer it */
+  button.delta.d-unk{font-family:inherit;line-height:inherit;color:var(--muted);background:transparent;border:1px dashed color-mix(in srgb,var(--muted) 45%,transparent);cursor:pointer}
+  button.delta.d-unk:hover{color:var(--text);border-color:var(--muted)}
   .wl .ready{color:var(--teal-txt);font-weight:600}
+  /* short of the 20 champions ranked needs: amber, like other things to do; not
+     written down: plain, a condition rather than a promise */
+  .wl .ready-not{color:var(--warn-txt);font-weight:600}
+  .wl .ready-q{color:var(--muted)}
   /* a Riot ID op.gg doesn't know: amber like the header's warning, and the fix one click away */
   /* a check that could not reach op.gg: said on the card it happened to, beside the
      refresh that retries it; the run's banner is the one place that counts them */
@@ -1966,10 +1973,6 @@
   .pv-note[hidden]{display:none}
   .f-note{margin:0;font-size:calc(12px*var(--ts));color:var(--faint);line-height:1.5;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
   .f-note .ico{width:13px;height:13px;flex:0 0 auto}
-  .f-note.open{color:var(--warn-txt)}
-  .f-link{all:unset;cursor:pointer;color:var(--teal-txt);text-decoration:underline;text-underline-offset:2px}
-  .f-link:hover{color:var(--text)}
-  .f-link:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:2px}
   .hidden{display:none!important}
   .empty{padding:64px 24px;text-align:center;color:var(--muted);font-size:calc(14px*var(--ts));line-height:1.7}
   .empty .d{height:84px;margin-bottom:20px;display:flex;align-items:center;justify-content:center}

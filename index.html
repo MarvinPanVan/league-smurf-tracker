@@ -16,18 +16,18 @@
      a card. Sharing the link is how the licence asks for this to be passed on, and
      without them it arrived as a bare URL. Absolute URLs, because a scraper does
      not resolve relative ones. -->
-<meta name="description" content="Every League of Legends account in one place: ranks, LP history and logins. Logins stay in your browser; only Riot IDs go out, to look up ranks.">
+<meta name="description" content="Track your League of Legends accounts in one place: ranks, LP history and, if you want, logins. Logins stay in your browser; only Riot IDs go out, to look up ranks.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Smurf Tracker">
-<meta property="og:title" content="Smurf Tracker: every League account in one place">
-<meta property="og:description" content="Ranks, LP history and logins for all your League of Legends accounts. Free, no sign-up, runs in your browser.">
+<meta property="og:title" content="Smurf Tracker: your League accounts, ranks and LP history">
+<meta property="og:description" content="Ranks and LP history for all your League of Legends accounts, with logins if you want them. Free, no sign-up, runs in your browser.">
 <meta property="og:url" content="https://smurf-tracker.pages.dev/">
 <meta property="og:image" content="https://smurf-tracker.pages.dev/icons/social.jpg?v=3">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Smurf Tracker: account cards with rank crests, LP charts and win rates">
 <meta name="twitter:card" content="summary_large_image">
-<title>Smurf Tracker</title>
+<title>Smurf Tracker: your League accounts, ranks and LP history</title>
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -35,7 +35,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="app.css?v=2.30.2">
+<link rel="stylesheet" href="app.css?v=2.31.0">
 </head>
 <body data-atmosphere="spotlight">
 <!-- A shared snapshot opens here instead of the app: see openSnapshot -->
@@ -94,8 +94,6 @@
           <button id="bStreamer" style="justify-content:flex-start;width:100%" title="Hide Riot IDs, logins, emails and notes while you stream or share your screen (H)">Streamer mode</button>
           <div class="cm-g">Backup</div>
           <button id="bExportEnc" style="justify-content:flex-start;width:100%" title="AES-encrypted backup, opened by your master password or one you choose for it">Export encrypted backup…</button>
-          <button id="bExport" style="justify-content:flex-start;width:100%" title="Plaintext JSON, login passwords included">Export backup (JSON, plaintext)</button>
-          <button id="bExportCsv" style="justify-content:flex-start;width:100%">Export as CSV</button>
           <button id="bImport" style="justify-content:flex-start;width:100%">Import backup</button>
           <button id="bImportCsv" style="justify-content:flex-start;width:100%">Import CSV</button>
           <div style="border-top:1px solid var(--line);margin:2px 0"></div>
@@ -144,7 +142,7 @@
       <!-- Cards, Keys and More were one sentence each, chained with "·" over eight
            lines. They are lists of separate things, so they are lists. -->
       <dd><ul class="help-ul">
-        <li><b>Copy username</b> copies the username, then the same button reads <b>Copy password</b>. The password clears from the clipboard after 30 seconds. The eye beside it shows the saved login.</li>
+        <li><b>Copy username</b> copies the username, then the same button reads <b>Copy password</b>. The app clears the password from the clipboard after 30 seconds if the browser allows it; clipboard history (Windows+V) and clipboard apps keep their own copy. The eye beside it shows the saved login.</li>
         <li>The bar across the bottom edge opens <b>Details</b>: flex rank, past seasons and the champions played.</li>
         <li>The star pins a favorite to the top.</li>
         <li>A status marks a banned or resting account. Checks skip banned ones.</li>
@@ -355,7 +353,7 @@
           <!-- Paid and for power users, by its own description. Folded, and open on
                its own when a key is already set. -->
           <details class="fw guide" id="sAdvanced">
-            <summary>Rank checks with your own Anthropic API key (paid)</summary>
+            <summary>Rank checks with your own Anthropic API key (paid, experimental)</summary>
             <div class="adv-grid">
           <div class="fld">
             <label for="sKey">Anthropic API key (optional, stored only in this browser)</label>
@@ -369,7 +367,7 @@
             </select>
           </div>
           <div class="fw hint">
-            Check order: <b>backend URL → API key → free op.gg auto-fetch</b>. A worker with a Riot API key reads ranks from Riot directly, the most reliable source there is. With all three empty, checks use the free auto-fetch and cost nothing. The API key path (console.anthropic.com, ~1–2 ct per check) searches the web for each account: more reliable than the free auto-fetch, and only worth it for power users.
+            Check order: <b>backend URL → API key → free op.gg auto-fetch</b>. A worker with a Riot API key reads ranks from Riot directly, the most reliable source there is. With all three empty, checks use the free auto-fetch and cost nothing. The API key path (console.anthropic.com, ~1–2 ct per check) has a model search the web for each account. It is experimental: it can miss data or find an old page, so check a surprising rank on op.gg.
           </div>
             </div>
           </details>
@@ -453,11 +451,19 @@
         <!-- the same actions as the ⋯ menu, where you would look for them in Settings -->
         <div class="bk-acts">
           <button type="button" data-proxy="bExportEnc" class="b-teal">Export encrypted backup…</button>
-          <button type="button" data-proxy="bExport">Export backup (JSON, plaintext)</button>
-          <button type="button" data-proxy="bExportCsv">Export as CSV</button>
           <button type="button" data-proxy="bImport">Import backup</button>
           <button type="button" data-proxy="bImportCsv">Import CSV</button>
         </div>
+        <!-- Plain files were two of the five buttons in the ⋯ menu, beside the encrypted
+             one. Anyone who opens them reads every login, so they wait one step down. -->
+        <details class="adv-fold bk-plain" style="margin-top:14px">
+          <summary>Unencrypted copies</summary>
+          <div class="hint" style="margin:6px 0 8px">For a spreadsheet, or another tool. Anyone who opens these files reads every login, password and email in them.</div>
+          <div class="bk-acts">
+            <button type="button" id="bExport" title="Plaintext JSON, login passwords included">Export backup (JSON, plaintext)</button>
+            <button type="button" id="bExportCsv">Export as CSV</button>
+          </div>
+        </details>
         <div class="sub-fld inline" style="padding-left:0;margin-top:16px">
           <label for="sExportDays">Remind me to export after</label>
           <input id="sExportDays" type="number" min="1" max="365" value="30" style="max-width:90px"> <span class="hint" style="margin:0">days</span>
@@ -861,11 +867,13 @@
       </div>
       <div class="mdl-b"><div class="grp sh-body">
         <p class="sh-intro">A read-only page of your ranks, in one link. Nothing is uploaded: the page is stored in the link itself,
-          so it keeps showing your ranks as they are today. Logins, passwords, emails and notes are never in it.</p>
+          so it keeps showing your ranks as they are today. Logins, passwords, emails and notes are never in it.
+          Anyone with the link can open it, and it can't be taken back.</p>
         <div class="fld"><label for="shName">Title</label><input id="shName" maxlength="60" placeholder="My League accounts" autocomplete="off" data-autofocus></div>
         <div class="fld"><label id="shWhichL">Accounts</label><div class="seg sh-which" id="shWhich" role="group" aria-labelledby="shWhichL"></div></div>
         <div class="sh-opts">
-          <label class="sh-opt"><input type="checkbox" id="shIds"><span><b>Riot IDs</b><em>Off: your labels only, so nobody can look the accounts up.</em></span></label>
+          <label class="sh-opt"><input type="checkbox" id="shIds"><span><b>Riot IDs</b><em>Off: Riot IDs are left out. Your labels are still in it.</em></span></label>
+          <label class="sh-opt"><input type="checkbox" id="shLabels" checked><span><b>Your labels</b><em>Off: Account 1, Account 2…, for labels that say who you are.</em></span></label>
           <label class="sh-opt"><input type="checkbox" id="shArt" checked><span><b>Champion art</b><em>Each card's art, as a banner.</em></span></label>
           <label class="sh-opt"><input type="checkbox" id="shHist" checked><span><b>LP history</b><em>The climb as a line on each card.</em></span></label>
           <label class="sh-opt"><input type="checkbox" id="shNotes"><span><b>Honor &amp; skins</b><em>From the note fields only, never the notes themselves.</em></span></label>
@@ -885,6 +893,6 @@
   <div id="srSay" class="sr-only" role="status" aria-live="polite"></div>
 </div>
 
-<script src="app.js?v=2.30.2"></script>
+<script src="app.js?v=2.31.0"></script>
 </body>
 </html>

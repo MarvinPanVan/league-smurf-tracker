@@ -130,7 +130,7 @@ function noteEdit(win) {
 test("boots clean with an empty vault, no accounts", () => {
   const win = bootApp();
   assert.equal(win.document.querySelectorAll(".card").length, 0);
-  assert.match(win.document.getElementById("grid").textContent, /No accounts yet/);
+  assert.match(win.document.getElementById("grid").textContent, /Track your League accounts in one place/);
   assert.equal(win.document.getElementById("appRoot").classList.contains("hidden"), false);
   assert.equal(win.document.getElementById("lock").classList.contains("hidden"), true);
 });
@@ -452,7 +452,7 @@ test("demo preview never touches localStorage, and Exit preview cleanly returns 
   win.document.getElementById("bExitPreview").click();
   assert.equal(win.document.querySelectorAll(".card").length, 0);
   assert.equal(win.document.getElementById("previewBanner").classList.contains("hidden"), true);
-  assert.match(win.document.getElementById("grid").textContent, /No accounts yet/);
+  assert.match(win.document.getElementById("grid").textContent, /Track your League accounts in one place/);
 });
 
 // Opening Add account or Bulk add ended the preview there and then: the example
@@ -1233,7 +1233,10 @@ test("the release notes are the running version's own changelog entry", async ()
 test("decay: Diamond and up are warned before their bank runs out, from the games seen between checks", () => {
   const D = 86400000, now = Date.now();
   const acc = (id, tier, rows, cur) => ({ id, region: "EUW", gameName: id, tagLine: "1", status: "active", tags: [],
-    history: rows.map(([ago, g]) => ({ t: now - ago * D, tier, division: tier === "DIAMOND" ? "II" : null, lp: 50, w: g, l: 0 })),
+    // a Platinum reading just before: the app saw the account reach this tier, so it
+    // started with a full bank (first seen already there, the bank is unknown)
+    history: [...(tier === "PLATINUM" ? [] : [{ t: now - (rows[0][0] + 0.01) * D, tier: "PLATINUM", division: "I", lp: 99, w: rows[0][1], l: 0 }]),
+      ...rows.map(([ago, g]) => ({ t: now - ago * D, tier, division: tier === "DIAMOND" ? "II" : null, lp: 50, w: g, l: 0 }))],
     stats: { found: true, tier, division: tier === "DIAMOND" ? "II" : null, lp: 50, wins: cur, losses: 0, updatedAt: now - 3600000 } });
   const win = bootApp([
     acc("idle", "DIAMOND", [[20, 100]], 100),          // reached 20 days ago, no game since: 28 - 20 = 8, today ~7
@@ -1275,7 +1278,8 @@ test("a levelling account shows its way to ranked, and says when it is ready", (
   assert.deepEqual([...track.querySelectorAll(".lvt-bar b")].map(b => parseFloat(b.style.left)), [33.3, 66.7], "ticks at 10 and 20");
   assert.deepEqual([...track.querySelectorAll(".lvt-ax span")].map(x => x.textContent), ["1", "10", "20", "30"]);
   assert.equal(track.querySelector(".lvt-bar").getAttribute("aria-label"), "Level 24 of 30");
-  assert.ok(card("lv30").querySelector(".ready"), "level 30 and unranked: ready");
+  // with no Champions owned written down it can only say what else ranked needs
+  assert.equal(card("lv30").querySelector(".ready-q").textContent, "Ready if 20 champions owned", "level 30 and unranked");
   assert.equal(card("lv30").querySelector(".lvt"), null, "no track once it is there");
   const search = q => { const el = win.document.getElementById("tSearch"); el.value = q; el.dispatchEvent(new win.Event("input", { bubbles: true })); };
   search("is:ready");
@@ -1312,6 +1316,11 @@ test("a card's Login copies the username, then the password, without opening any
   await until(() => copied.length === 2, "the password to be copied");
   assert.equal(copied[1], "hunter22!");
   await until(() => /Copied, clears in 30s/.test(main("L").textContent), "the button to say when it clears");
+  // clearing is the browser's to allow, and clipboard history keeps a copy whatever the app does
+  assert.match(main("L").title, /^Cleared from the clipboard after 30 seconds if the browser allows\. Clipboard history \(Windows\+V\) keeps its own copy\.$/);
+  assert.match(appJs, /\. Cleared after 30s if the browser allows"/, "the toast says the same");
+  assert.match(pageHtml, /clears the password from the clipboard after 30 seconds if the browser allows it; clipboard history \(Windows\+V\) and clipboard apps keep their own copy/, "and Help");
+  assert.doesNotMatch(appJs, /Clears from the clipboard in 30s|clears from the clipboard in 30s/, "no plain promise left");
   await until(() => /^\s*Copy username$/.test(main("L").textContent), "and start over", 3000);
   await until(() => appGet(win, "lastCopiedSecret") === "hunter22!", "the password to be the secret that gets cleared later");
   // the eye beside it shows the saved login, and a fresh look starts at the username again
@@ -1371,16 +1380,16 @@ test("Suggested game names the account to play: about to decay first, then one a
   assert.equal(tile(sitting).querySelector(".k").textContent, "Suggested game");
   assert.equal(tile(sitting).querySelector(".v").textContent, "Not played in 20 days");
   assert.equal(tile(sitting).querySelector(".s-note").textContent, "old");
-  const urgent = acc("dia", "DIAMOND", 2, { history: [{ t: now - 25 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
+  const urgent = acc("dia", "DIAMOND", 2, { history: [{ t: now - 25.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 10, l: 10 }, { t: now - 25 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
   const both = bootApp([acc("old", "GOLD", 20), urgent]);
   assert.equal(tile(both).dataset.next, "dia", "an account about to decay comes before one that has merely sat");
   assert.match(tile(both).querySelector(".v").textContent, /^Decays in \d days?$/);
   assert.equal(tile(both).querySelector(".s-note").textContent, "dia");
-  const gone = acc("gone", "DIAMOND", 2, { history: [{ t: now - 35 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
+  const gone = acc("gone", "DIAMOND", 2, { history: [{ t: now - 35.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 10, l: 10 }, { t: now - 35 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
   assert.equal(tile(bootApp([gone])).querySelector(".v").textContent, "Decaying now, play a ranked game");
   // Suggested game already names the one account at risk: a "Decay risk 1" tile beside it said it twice
   assert.equal(both.document.querySelector('#dash [data-flag="decay"]'), null, "one at risk is said once, by Play next");
-  const dia2 = acc("dia2", "DIAMOND", 2, { history: [{ t: now - 24 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
+  const dia2 = acc("dia2", "DIAMOND", 2, { history: [{ t: now - 24.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 10, l: 10 }, { t: now - 24 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
   const two = bootApp([acc("old", "GOLD", 20), urgent, dia2]);
   assert.equal(two.document.querySelector('#dash [data-flag="decay"] .v').textContent, "2", "two at risk: the tile counts and filters them");
   tile(both).click();
@@ -2596,14 +2605,15 @@ test("share window: from the ⋯ menu, counts per group, and Copy link puts this
   assert.equal($("shareModal").classList.contains("hidden"), true, "Escape closes it");
 });
 
-test("share window: not for example data, and not for an empty vault", () => {
+// The preview used to be turned away too; it can share its example accounts now, so
+// the recipient page can be seen before any real account goes into a link
+test("share window: not for an empty vault, and the preview can try it", () => {
   const win = bootApp();
   win.document.getElementById("bShare").click();
-  assert.equal(win.document.getElementById("shareModal").classList.contains("hidden"), true);
+  assert.equal(win.document.getElementById("shareModal").classList.contains("hidden"), true, "nothing to share yet");
   win.document.getElementById("bDemo").click();
   win.document.getElementById("bShare").click();
-  assert.equal(win.document.getElementById("shareModal").classList.contains("hidden"), true, "preview data is not yours to share");
-  assert.match(win.document.getElementById("toast").textContent, /Exit preview/);
+  assert.equal(win.document.getElementById("shareModal").classList.contains("hidden"), false, "example data is harmless to share");
 });
 
 test("On each card: any part can wait under Details, Compact is chart and stats, and 2.1's switch carries over", async () => {
@@ -2834,9 +2844,10 @@ test("Settings is five tabs, one section at a time, and a step that needs a fiel
   assert.ok(backup.contains(doc.getElementById("sExportDays")));
   assert.match(backup.textContent, /No backup made from this browser yet/);
   let exported = 0;
-  doc.getElementById("bExportCsv").addEventListener("click", () => exported++);
-  backup.querySelector('[data-proxy="bExportCsv"]').click();
+  doc.getElementById("bImportCsv").addEventListener("click", () => exported++);
+  backup.querySelector('[data-proxy="bImportCsv"]').click();
   assert.equal(exported, 1, "a backup button does what its ⋯ menu twin does");
+  assert.ok(backup.contains(doc.getElementById("bExportCsv")), "the plain exports are in here, not in the ⋯ menu");
   // the encrypted backup with no master password asks for one of its own, right there
   // (the harness answers its questions; the real window is tested on its own)
   let askedFor = null; win.ask = async o => { askedFor = o; return false; };
@@ -2858,7 +2869,7 @@ test("Settings is five tabs, one section at a time, and a step that needs a fiel
 test("Discord decay alerts: switched on in Alerts, the worker gets a list of Diamond+ estimates and a token of its own", async () => {
   const now = Date.now(), D = 86400000;
   const acc = (id, tier, extra) => Object.assign({ id, region: "EUW", gameName: id, tagLine: "1", status: "active", tags: [],
-    history: [{ t: now - 10 * D, tier, division: "II", lp: 40, w: 100, l: 90 }],
+    history: [{ t: now - 10.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 100, l: 90 }, { t: now - 10 * D, tier, division: "II", lp: 40, w: 100, l: 90 }],
     stats: { found: true, tier, division: "II", lp: 40, wins: 100, losses: 90, updatedAt: now - D } }, extra);
   const win = bootApp([acc("d", "DIAMOND", { label: "Main" }), acc("g", "GOLD"), acc("banned", "DIAMOND", { status: "banned" })]);
   const doc = win.document;
@@ -4265,10 +4276,14 @@ test("same LP at a new division is a new history point, and W/L updates on a ded
   assert.equal(acc.history.length, 2, "Gold IV 0 and Gold I 0 are different ranks");
   assert.equal(acc.history[1].division, "I");
 
-  win.applyStats(acc, { found: true, tier: "GOLD", division: "I", lp: 0, wins: 25, losses: 14, updatedAt: 3000 });
-  assert.equal(acc.history.length, 2, "unchanged rank still dedupes");
-  assert.equal(acc.history[1].w, 25, "W/L on the point keep up with the card");
-  assert.equal(acc.history[1].l, 14);
+  win.applyStats(acc, { found: true, tier: "GOLD", division: "I", lp: 0, wins: 20, losses: 12, updatedAt: 3000 });
+  assert.equal(acc.history.length, 2, "unchanged rank and record still dedupes");
+  // Games at an unchanged rank used to be written onto this point, under its old
+  // date. They are a reading of their own now, dated by the check that saw them.
+  win.applyStats(acc, { found: true, tier: "GOLD", division: "I", lp: 0, wins: 25, losses: 14, updatedAt: 4000 });
+  assert.equal(acc.history.length, 3, "new games at the same rank are a new point");
+  assert.deepEqual([acc.history[1].w, acc.history[1].l], [20, 12], "the earlier point keeps what it saw");
+  assert.deepEqual([acc.history[2].t, acc.history[2].w, acc.history[2].l], [4000, 25, 14], "W/L on the newest point keep up with the card");
 });
 
 test("a full history is not trimmed by a no-op refresh", () => {
@@ -8353,7 +8368,9 @@ test("the ⋯ menu is grouped and marked, not ten lines of grey text", () => {
     ["Edit", "Look up", "Mark", "Vault"],
     "named groups — a hairline never says what either side of it is");
   const items = [...m.querySelectorAll("button,.cm-link")];
-  assert.equal(items.length, 12, "twelve: Season reset and the stats setting live where they belong; Refresh rank and Add note came in");
+  // twelve, and on this Diamond account Decay days… (for the days banked the client shows)
+  assert.equal(items.length, 13, "Season reset and the stats setting live where they belong; Refresh rank and Add note came in");
+  assert.ok(items.some(b => b.textContent.trim() === "Decay days…"));
   for (const b of items) assert.ok(b.querySelector("svg.ico"), `"${b.textContent.trim()}" carries a mark`);
   // The account name used to sit at the top as the one row that was not an item,
   // which is exactly the row that got clipped once the list had to scroll.
@@ -8812,42 +8829,50 @@ test("a missing Riot name or tag is said under the field, not in a toast over th
 });
 
 // "Stored unencrypted, locally" was the field's placeholder, set in the password's
-// monospace and gone at the first letter typed
-test("what happens to the password is a line under the box, with a way to set a master password", async () => {
-  const win = bootApp();
+// monospace and gone at the first letter typed. Then the line under the box said the
+// password would be saved without encryption, and saved it. A new or changed password
+// is now saved encrypted or not at all: saving asks for a master password right there.
+test("a new password is saved only under a master password, asked for when you save", async () => {
+  const legacy = { id: "old", gameName: "Old", tagLine: "EUW", region: "EUW", status: "active", login: "me", password: "plain-from-before" };
+  const win = bootApp([legacy]);
   const doc = win.document, $ = id => doc.getElementById(id);
+  win.ask = win.__ask;
+  // an account saved before this keeps its password, and edits to it don't ask
+  runScript(win, 'openForm(accounts[0])');
+  $("fLabel").value = "Renamed";
+  $("fSave").click(); await tick();
+  assert.ok($("form").classList.contains("hidden"), "saved without a question");
+  assert.equal(appGet(win, "accounts[0].password"), "plain-from-before");
+  // a new account with a password
   $("bAdd").click();
   assert.ok(!$("fPass").getAttribute("placeholder"), "no placeholder to vanish");
   assert.ok($("fPassNote").closest(".pw-fld"), "under the password box");
-  assert.match($("fPassNote").textContent, /Saved in this browser without encryption/);
+  assert.match($("fPassNote").textContent, /^Kept encrypted: saving a new password asks you to choose a master password first$/);
+  assert.equal($("fSetMaster"), null, "no link away from the form");
+  $("fName").value = "New"; $("fTag").value = "EUW";
   $("fPass").value = "hunter22!";
-  $("fPass").dispatchEvent(new win.Event("input", { bubbles: true }));
-  assert.match($("fPassNote").textContent, /without encryption/, "still said once there is a password");
-  // with something typed, the link asks before leaving the form; a no keeps it
-  let asked = 0;
-  win.ask = async () => { asked++; return false; };
-  $("fSetMaster").click();
-  await tick();
-  assert.equal(asked, 1);
-  assert.ok(!$("form").classList.contains("hidden"), "the form and what's in it stay");
-  win.ask = async () => { asked++; return "ok"; };
-  $("fSetMaster").click();
-  await tick();
-  assert.ok($("form").classList.contains("hidden"));
-  assert.ok(!$("settings").classList.contains("hidden"));
-  assert.equal($("settings").dataset.tab, "security", "at the master password");
-  // an untouched form has nothing to lose, so it just goes
-  $("settings").querySelector("[data-close-panel]").click();
-  $("bAdd").click(); asked = 0;
-  $("fSetMaster").click();
-  assert.equal(asked, 0);
-  assert.equal($("settings").dataset.tab, "security");
-  // with a master password, the line says the password is encrypted, and offers nothing
-  runScript(win, "vaultPassword='correct horse'");
-  $("settings").querySelector("[data-close-panel]").click();
+  $("fSave").click(); await tick();
+  assert.ok(!$("askModal").classList.contains("hidden"), "it asks");
+  assert.equal($("askTitle").textContent, "Choose a master password");
+  assert.equal(appGet(win, "accounts.length"), 1, "nothing saved yet");
+  $("askCancel").click(); await tick(); await tick();
+  assert.ok(!$("form").classList.contains("hidden"), "a no keeps the form and what's in it");
+  assert.equal($("fPass").value, "hunter22!");
+  assert.equal(appGet(win, "accounts.length"), 1);
+  // yes, with a master password
+  $("fSave").click(); await tick();
+  $("askF0").value = "correct horse"; $("askF1").value = "correct hors";
+  $("askOk").click(); await tick();
+  assert.equal($("askErr").textContent, "The two passwords don't match");
+  $("askF1").value = "correct horse";
+  $("askOk").click();
+  await until(() => appGet(win, "accounts.length") === 2, "the account to save once the vault is locked");
+  assert.equal(appGet(win, "vaultPassword"), "correct horse");
+  assert.equal(appGet(win, "accounts.find(a => a.gameName === 'New').password"), "hunter22!");
+  await until(() => encrypted(win), "the vault on disk to be encrypted");
+  // with a master password, the line says the password is encrypted, and asks nothing
   $("bAdd").click();
   assert.match($("fPassNote").textContent, /^Encrypted with your master password$/);
-  assert.equal($("fSetMaster"), null);
 });
 
 // The ⋯ menu led with the plaintext export, put Delete all mid-list and Settings last
@@ -8856,7 +8881,13 @@ test("the ⋯ menu opens on Settings, offers the encrypted backup first, and end
   const ids = [...win.document.querySelectorAll("#moreMenu button")].map(b => b.id);
   assert.equal(ids[0], "bSettings", "Settings first");
   assert.equal(ids[ids.length - 1], "bDeleteAll", "the one that deletes everything last");
-  assert.ok(ids.indexOf("bExportEnc") < ids.indexOf("bExport"), "the safe export before the plaintext one");
+  // the plaintext exports left the menu for a fold in Settings › Backup
+  assert.ok(ids.includes("bExportEnc"), "the safe export is here");
+  assert.ok(!ids.includes("bExport") && !ids.includes("bExportCsv"), "the plaintext ones are not");
+  const fold = win.document.querySelector("#settings .bk-plain");
+  assert.ok(fold && fold.contains(win.document.getElementById("bExport")) && fold.contains(win.document.getElementById("bExportCsv")));
+  assert.equal(fold.querySelector("summary").textContent, "Unencrypted copies");
+  assert.equal(fold.open, false, "folded");
   assert.deepEqual([...win.document.querySelectorAll("#moreMenu .cm-g")].map(g => g.textContent), ["Accounts", "Backup"]);
 });
 
@@ -8999,20 +9030,21 @@ test("a banned card shows no movement and no Refresh; a live one with the same r
 });
 
 // Logins sat in plain text unless someone found Settings → Security: now it asks
-test("saving a password into an unencrypted vault asks for a master password, and can set one", async () => {
-  const win = bootApp();
-  win.check = async () => null;
+// A password typed into the form is saved encrypted or not at all now (the form asks for
+// the master password itself). A vault that already holds plain passwords, saved before
+// that or imported, is what the lock prompt is for.
+test("a vault that already holds plain passwords is asked to set a master password, and can", async () => {
+  const fresh = bootApp();
+  fresh.check = async () => null;
+  const fd = fresh.document;
+  fd.getElementById("bAdd").click();
+  fd.getElementById("fName").value = "NoPass"; fd.getElementById("fTag").value = "EUW";
+  fd.getElementById("fSave").click();
+  assert.equal(appGet(fresh, "accounts.length"), 1, "no password, nothing to ask");
+  assert.ok(fd.getElementById("lockPrompt").classList.contains("hidden"));
+  const win = bootApp([{ id: "a", gameName: "A", tagLine: "1", region: "EUW", status: "active", tags: [], history: [], stats: null, password: "hunter22" }]);
   const doc = win.document, open = () => !doc.getElementById("lockPrompt").classList.contains("hidden");
-  assert.equal(open(), false, "an empty vault has nothing to protect");
-  const add = (name, pass) => {
-    doc.getElementById("bAdd").click();
-    doc.getElementById("fName").value = name; doc.getElementById("fTag").value = "EUW";
-    doc.getElementById("fPass").value = pass; doc.getElementById("fSave").click();
-  };
-  add("NoPass", "");
-  assert.equal(open(), false, "no password saved, nothing to ask");
-  add("WithPass", "hunter22");
-  assert.ok(open(), "a password just went into plain-text storage");
+  assert.ok(open(), "a password sits in plain-text storage");
   doc.getElementById("lpPass").value = "correct horse"; doc.getElementById("lpPass2").value = "correct hose";
   doc.getElementById("lpSet").click();
   await new Promise(r => setTimeout(r, 30));
@@ -9118,7 +9150,8 @@ test("the LP chip says when it changed; the pace is in the chart's newest tip, n
     stats: { found: true, tier: "PLATINUM", division: "II", lp: 61, wins: 38, losses: 29, updatedAt: now - 3600000 } }]);
   const card = win.document.querySelector('.card[data-id="a"]');
   assert.match(card.querySelector(".c-deltas .delta").textContent, /\+87 LP/);
-  assert.equal(card.querySelector(".c-deltas .d-cap").textContent, appGet(win, `dayAgo(${now - 3600000})`),
+  // the reading before was five days earlier, so the caption gives the span the +87 covers
+  assert.equal(card.querySelector(".c-deltas .d-cap").textContent, "since " + appGet(win, `fmtDate(isoDay(${now - 5 * D})).replace(/ \\d{4}$/, "")`),
     "the pace was a fourth way of saying going up, beside the chip, the chart and the goal");
   const tips = [...card.querySelectorAll(".lpc-pt .lpc-tip")];
   assert.match(tips.at(-1).textContent, /\+\d+ LP\/day lately$/, "it answers on the newest point instead");
@@ -10835,7 +10868,8 @@ test("after New season a card says it is not placed yet, with last season's rank
   assert.deepEqual([...doc.querySelectorAll("#grid .card")].map(c => c.dataset.id), ["fresh"], "Unranked counts and filters the same one");
   rib.querySelector('[data-tier="UNRANKED"]').click();
   // Ready for ranked is a fresh account's, and so is the levelling view
-  assert.ok(card("fresh").querySelector(".ready"), "the level-31 account that never had a rank is still Ready for ranked");
+  // no Champions owned written down, so the conditional form of it
+  assert.ok(card("fresh").querySelector(".ready-q"), "the level-31 account that never had a rank is still Ready for ranked");
   assert.equal(appGet(win, 'filtered().filter(a => isReadyForRanked(a)).map(a => a.id).join()'), "fresh");
   // search, the list and its groups say the same
   runScript(win, 'ui.search = "is:unplaced"; render()');
@@ -10990,7 +11024,7 @@ test("Settings' colour preview draws the card as it is now", () => {
 test("both ⋯ menus mark every entry, each with a mark of its own", () => {
   const win = bootApp(seededAccount()), doc = win.document;
   const head = [...doc.querySelectorAll("#moreMenu button")];
-  assert.ok(head.length >= 11);
+  assert.ok(head.length >= 9, "nine since the two plaintext exports moved to Settings › Backup");
   for (const b of head) assert.ok(b.querySelector(":scope > svg.ico") && b.querySelector(":scope > span").textContent.trim(), b.id + " has a mark and its words");
   assert.match(html, /\n  #moreMenu \.ico\{width:15px;height:15px;flex-shrink:0;color:var\(--muted\)/, "the card menu's size and colour");
   // a label that changes keeps its mark
@@ -11405,8 +11439,8 @@ test("the LP chip says when the change was seen, with that check's games, and go
   const win = bootApp([mk("fresh", 2 * D), mk("old", 9 * D)]);
   const doc = win.document, card = id => doc.querySelector(`.card[data-id="${id}"]`);
   const cap = card("fresh").querySelector(".c-deltas .d-cap").textContent;
-  assert.equal(cap, "3W 2L · " + appGet(win, `dayAgo(${now - 2 * D})`), "the games, and the day the change was seen");
-  assert.match(cap, /days ago$|yesterday$/);
+  // the reading before was ten days earlier: the caption gives the span, not the day it was seen
+  assert.equal(cap, "3W 2L · since " + appGet(win, `fmtDate(isoDay(${now - 12 * D})).replace(/ \\d{4}$/, "")`), "the games, and the span they fall in");
   assert.doesNotMatch(card("fresh").textContent, /since last check/i, "not 'since last check', which the next quiet check makes untrue");
   assert.doesNotMatch(card("fresh").querySelector(".c-stats")?.textContent || "", /Since last check/, "and no second figure saying the games again");
   assert.equal(card("old").querySelector(".c-deltas .delta"), null, "a change nine days old is history: no chip");
@@ -12113,6 +12147,221 @@ test("champion names with an apostrophe read as written: Kai'Sa, not Kai&#x27;Sa
   assert.match(win.stripMarkup("Gold&#xa0;2 &#x27;x&#x27;"), /^Gold 2 'x'$/);
 });
 
+// Games that left the LP where it was (2W 2L, or losses at 0 LP) were written onto the
+// previous point, which kept its date: four games today sat on a point from three weeks
+// ago. This week skipped them, last played said three weeks, and the decay bank was
+// refilled three weeks early, so a Diamond account that had just played read as decaying.
+test("games played with no LP change get a point of their own, dated by the check", () => {
+  const win = bootApp();
+  const D = 864e5, now = Date.now();
+  const acc = { id: "g1", gameName: "Flat", tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "DIAMOND", division: "IV", lp: 50, wins: 10, losses: 10, updatedAt: now - 30 * D },
+    history: [{ t: now - 30 * D, tier: "DIAMOND", division: "IV", lp: 50, w: 10, l: 10 }] };
+  win.applyStats(acc, { found: true, tier: "DIAMOND", division: "IV", lp: 50, wins: 12, losses: 12, updatedAt: now });
+  const h = [...acc.history].map(p => ({ ...p }));
+  assert.equal(h.length, 2, "a second point");
+  assert.deepEqual([h[0].t, h[0].w, h[0].l], [now - 30 * D, 10, 10], "the old point keeps what it saw");
+  assert.deepEqual([h[1].t, h[1].w, h[1].l, h[1].lp], [now, 12, 12, 50], "the games are dated today");
+  assert.ok(win.lastPlayedOf(acc) >= now - 1000, "played today, not a month ago");
+  // This week counts them when there is a reading near the week's start; after a
+  // 30-day gap it can't say they were played this week, and leaves the account out
+  const wk = win.weekRecap([{ history: [{ t: now - 8 * D, tier: "GOLD", division: "II", lp: 10, w: 10, l: 10 }, { t: now, tier: "GOLD", division: "II", lp: 10, w: 12, l: 12 }] }], now);
+  assert.equal(wk && wk.games, 4, "This week counts the four games");
+  assert.equal(win.weekRecap([acc], now).left.length, 1);
+  assert.ok(win.decayDays(acc) > 7, "four games today fill the Diamond bank: no decay warning");
+  // a check that finds nothing new adds nothing
+  win.applyStats(acc, { found: true, tier: "DIAMOND", division: "IV", lp: 50, wins: 12, losses: 12, updatedAt: now + 1000 });
+  assert.equal(acc.history.length, 2, "the same reading again is not a new point");
+  // the card says it: no LP moved, games did
+  const el = win.document.createElement("div");
+  el.innerHTML = win.lpChangeHTML(acc);
+  assert.match(el.textContent, /±0 LP/);
+  assert.match(el.textContent, /2W 2L · since \d{1,2} [A-Z][a-z]{2}$/, "played some time in the 30 days since the reading before");
+  // placements raise W/L while the account stays Unranked
+  const un = { id: "g2", gameName: "New", tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "UNRANKED", division: null, lp: null, wins: 0, losses: 0, level: 31, updatedAt: now - 20 * D },
+    history: [{ t: now - 20 * D, tier: "UNRANKED", division: null, lp: null, w: 0, l: 0 }] };
+  win.applyStats(un, { found: true, tier: "UNRANKED", division: null, lp: null, wins: 3, losses: 1, level: 31, updatedAt: now });
+  assert.equal(un.history.length, 2, "placement games get their own point too");
+  assert.ok(win.lastPlayedOf(un) >= now - 1000);
+});
+
+// This week measured from the last reading before the week, however old: two readings
+// eighteen days apart put all +60 LP in "This week". It counts what it can place in
+// the week now, and says what it left out.
+test("This week counts only change it can place in the week, and says what it left out", () => {
+  const D = 864e5, now = Date.now();
+  const mk = (id, label, pts) => ({ id, label, gameName: id, tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "GOLD", division: pts[pts.length - 1][2], lp: pts[pts.length - 1][3], wins: 10, losses: 10, updatedAt: now - pts[pts.length - 1][0] * D },
+    history: pts.map(([d, tier, division, lp]) => ({ t: now - d * D, tier, division, lp })) });
+  const seed = [
+    mk("gap", "Gap acc", [[18, "GOLD", "IV", 10], [0, "GOLD", "IV", 70]]),          // +60 across 18 days
+    mk("near", "Near acc", [[8, "GOLD", "II", 20], [0, "GOLD", "II", 50]]),         // reading a day before the week
+    mk("mixed", "Mixed acc", [[18, "GOLD", "I", 0], [1, "GOLD", "I", 20], [0, "GOLD", "I", 30]]),
+  ];
+  const win = bootApp(seed);
+  const wk = win.weekRecap(appGet(win, "accounts"), now);
+  assert.equal(wk.lp, 30 + 10, "Near's +30, and Mixed's +10 since its reading inside the week");
+  assert.equal(wk.moved, 2);
+  assert.deepEqual([...wk.left.map(x => x.a.id)].sort(), ["gap", "mixed"], "what changed across an 18-day gap is left out");
+  const tile = win.document.getElementById("weekStat");
+  assert.ok(tile, "the tile is there");
+  assert.match(tile.textContent, /\+40/);
+  assert.match(tile.textContent, /leaves out 2 accounts with no reading near the week's start/);
+  // one account alone: named, with the date of its last reading before the week
+  const one = win.weekRecap([seed[0]], now);
+  assert.equal(one.moved, 0);
+  assert.equal(one.lp, 0, "+60 is not this week's");
+  // the card says the span instead of "today"
+  const el = win.document.createElement("div");
+  el.innerHTML = win.lpChangeHTML(appGet(win, "accounts.find(a => a.id === 'gap')"));
+  assert.match(el.textContent, /\+60 LP/);
+  assert.match(el.textContent, /since \d{1,2} [A-Z][a-z]{2}$/, "since the reading before, not \"today\"");
+  el.innerHTML = win.lpChangeHTML(appGet(win, "accounts.find(a => a.id === 'mixed')"));
+  assert.match(el.textContent, /today$/, "readings a day apart still say when");
+});
+
+// A level 30 account with 8 champions owned said "Ready for ranked". Ranked needs 20
+// owned (and 10 Swiftplay or Normal Draft games), and the app has a Champions owned field.
+test("Ready for ranked counts the champions owned, and says so when it doesn't know", async () => {
+  const acc = (id, owned) => ({ id, region: "EUW", gameName: id, tagLine: "1", status: "active", tags: [], history: [],
+    ...(owned == null ? {} : { info: { owned } }),
+    stats: { found: true, tier: "UNRANKED", level: 30, wins: 0, losses: 0, updatedAt: Date.now() } });
+  const win = bootApp([acc("eight", 8), acc("plenty", 25), acc("unknown", null), acc("nineteen", 19)]);
+  const badge = id => win.document.querySelector(`.card[data-id="${id}"] .wl`).textContent.trim();
+  assert.equal(badge("eight"), "Level 30 · 12 champions to go");
+  assert.equal(badge("nineteen"), "Level 30 · 1 champion to go");
+  assert.equal(badge("plenty"), "Ready for ranked");
+  assert.equal(badge("unknown"), "Ready if 20 champions owned");
+  assert.ok(win.document.querySelector('.card[data-id="eight"] .ready-not'), "short of them: a thing to do");
+  // is:ready leaves out the ones known to be short
+  const el = win.document.getElementById("tSearch");
+  el.value = "is:ready"; el.dispatchEvent(new win.Event("input", { bubbles: true }));
+  await until(() => win.document.querySelectorAll(".card").length === 2, "is:ready to narrow");
+  assert.deepEqual([...win.document.querySelectorAll(".card")].map(c => c.dataset.id).sort(), ["plenty", "unknown"]);
+});
+
+// A Diamond account first seen already at Diamond was taken to have a full 28-day bank,
+// so after a month away it looked safe for four more weeks. What it banked is unknown
+// until games fill the bank, or the number the client shows is typed in.
+test("decay: a bank nobody has seen is unknown until games fill it or the client's number is typed in", async () => {
+  const D = 864e5, now = Date.now();
+  const acc = (id, tier, rows, extra) => Object.assign({ id, region: "EUW", gameName: id, tagLine: "1", status: "active", tags: [],
+    history: rows.map(([ago, g, t]) => ({ t: now - ago * D, tier: t || tier, division: "II", lp: 50, w: g, l: 0 })),
+    stats: { found: true, tier, division: "II", lp: 50, wins: rows.at(-1)[1], losses: 0, updatedAt: now - rows.at(-1)[0] * D } }, extra || {});
+  const win = bootApp([
+    acc("new", "DIAMOND", [[20, 100]]),                        // first seen at Diamond, twenty days ago
+    acc("filled", "DIAMOND", [[20, 100], [1, 104]]),           // four games since: 4 × 7 days tops any bank up
+    acc("master", "MASTER", [[10, 300], [1, 303]]),            // Master: three games can't fill 14 days
+    acc("typed", "DIAMOND", [[20, 100]], { decaySet: { days: 5, at: now - 3600e3 } }),
+    acc("bad", "DIAMOND", [[20, 100]], { decaySet: { days: 40, at: -1 } }),
+  ]);
+  const get = expr => appGet(win, expr);
+  const days = id => get(`decayDays(accounts.find(a => a.id === "${id}"))`);
+  const unknown = id => get(`decayUnknown(accounts.find(a => a.id === "${id}"))`);
+  assert.equal(days("new"), null, "no number made up");
+  assert.equal(unknown("new"), true);
+  assert.equal(unknown("filled"), false, "enough games: known whatever it started at");
+  assert.ok(days("filled") > 7, "games counted at the middle of the gap: about 17 days left");
+  assert.equal(unknown("master"), true, "three games bank 3 of Master's 14 days: still unknown");
+  assert.equal(days("typed"), 4, "five days typed in an hour ago");
+  assert.equal(get(`"decaySet" in accounts.find(a => a.id === "bad")`), false, "a malformed one is dropped on load");
+  const card = id => win.document.querySelector(`.card[data-id="${id}"]`);
+  assert.equal(card("new").querySelector(".d-unk").textContent, "Decay days unknown");
+  assert.match(card("typed").textContent, /Decay in ~4d/);
+  assert.equal(card("filled").querySelector(".d-unk"), null);
+  // no warning and no Discord alert from a guess
+  assert.deepEqual([...get("watchList()").map(x => x.name)].sort(), ["filled", "typed"]);
+  assert.deepEqual([...get("accounts.filter(decayRisk).map(a => a.id)")], ["typed"]);
+  // the chip asks for the client's number
+  win.ask = win.__ask;
+  const $ = id => win.document.getElementById(id);
+  card("new").querySelector(".d-unk").click(); await tick();
+  assert.equal($("askTitle").textContent, "Decay days banked");
+  $("askF0").value = "30"; $("askOk").click(); await tick();
+  assert.match($("askErr").textContent, /0 to 28/, "Diamond banks 28 at most");
+  $("askF0").value = "12"; $("askOk").click(); await tick();
+  await until(() => days("new") === 11 || days("new") === 12, "the typed days to count");
+  assert.ok(card("new").querySelector(".d-unk") === null, "known now");
+  assert.ok(get(`accounts.find(a => a.id === "new").decaySet.at`) > now - 1000);
+});
+
+// Every "Back up" shortcut (the setup step, the reminder, the iPhone note, the storage
+// banner, Ctrl K) made the plaintext file when there was no master password, though an
+// encrypted backup can carry a password of its own.
+test("Back up makes an encrypted backup when the vault holds logins, and a plain one when it holds only ranks", async () => {
+  const acc = (id, extra) => Object.assign({ id, gameName: id, tagLine: "EUW", region: "EUW", status: "active" }, extra);
+  const run = async (seed, click) => {
+    const win = bootApp(seed);
+    const asked = [], files = [];
+    win.ask = async o => { asked.push(o.title); return null; };
+    win.__files = files;
+    runScript(win, "downloadBlob = (b, n) => window.__files.push(n)");
+    click(win);
+    await tick(); await tick();
+    return { asked, files: [...files] };
+  };
+  const setupStep = win => win.document.querySelector('#setup [data-setup="backup"]').click();
+  // a password in it: the backup asks for a password of its own
+  let r = await run([acc("a", { login: "me", password: "hunter2" })], setupStep);
+  assert.deepEqual(r.asked, ["Choose a password for this backup"]);
+  assert.deepEqual(r.files, [], "no plaintext file");
+  // an email or a username alone counts too
+  r = await run([acc("a", { email: "me@x.gg" })], setupStep);
+  assert.deepEqual(r.asked, ["Choose a password for this backup"]);
+  // Riot IDs and ranks only: nothing to hide, one click
+  r = await run([acc("a")], setupStep);
+  assert.deepEqual(r.asked, [], "no question");
+  assert.match(r.files[0] || "", /^smurf-backup-plaintext-/);
+  // the same from Ctrl K
+  r = await run([acc("a", { password: "x" })], win => runScript(win, "backupNow()"));
+  assert.deepEqual(r.asked, ["Choose a password for this backup"]);
+  const win = bootApp([acc("a")]);
+  assert.match(appJs, /\{k:"export backup",n:"Back up",[^}]*run:\(\)=>backupNow\(\)\}/, "Ctrl K's Back up goes the same way");
+  assert.doesNotMatch(appJs, /vaultPassword\?doExportEnc\(\):doExport\(\)|ios==="backup"\)\{doExport\(\)|bannerExport"\)\)doExport\(\)/, "no shortcut left that picks plaintext");
+  assert.ok(win);
+});
+
+// The share window said Riot IDs off meant "your labels only, so nobody can look the
+// accounts up", though a label can name its owner as well; it didn't say the link
+// can't be taken back; and the preview refused to share, the one place to try it.
+test("sharing says what goes in the link, can leave labels out, and works in the preview", async () => {
+  const seed = [{ id: "a", label: "Marvin main", gameName: "Moonlit", tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "GOLD", division: "II", lp: 40, wins: 1, losses: 1, updatedAt: Date.now() } }];
+  const win = bootApp(seed);
+  const names = o => { win.__o = o; runScript(win, "window.__s = buildSnapshot(window.__o).a.map(x => [x.n, x.i || ''])"); return [...win.__s].map(x => [...x]); };
+  assert.deepEqual(names({ which: "all", title: "x" }), [["Marvin main", ""]], "labels go in by default");
+  assert.deepEqual(names({ which: "all", title: "x", labels: false }), [["Account 1", ""]], "or stay home");
+  assert.deepEqual(names({ which: "all", title: "x", ids: true, labels: false }), [["Moonlit#EUW", ""]], "Riot ID alone, no label beside it");
+  assert.deepEqual(names({ which: "all", title: "x", ids: true }), [["Marvin main", "Moonlit#EUW"]]);
+  runScript(win, "openShare()");
+  const doc = win.document;
+  assert.ok(!doc.getElementById("shareModal").classList.contains("hidden"));
+  assert.match(doc.querySelector("#shareModal .sh-intro").textContent, /Anyone with the link can open it, and it can't be taken back\./);
+  assert.match(doc.querySelector('label:has(#shIds)').textContent, /Off: Riot IDs are left out\. Your labels are still in it\./);
+  assert.doesNotMatch(pageHtml, /so nobody can look the accounts up/);
+  assert.equal(doc.getElementById("shLabels").checked, true);
+  doc.getElementById("shLabels").click();
+  assert.equal(appGet(win, "shareOpts().labels"), false, "the box is read");
+  // in the preview, too
+  const demo = bootApp();
+  runScript(demo, "loadDemo()");
+  runScript(demo, "openShare()");
+  assert.ok(!demo.document.getElementById("shareModal").classList.contains("hidden"), "the example accounts can be shared");
+  await until(() => /account/.test(demo.document.getElementById("shSize").textContent), "the link to be made");
+});
+
+// The paid AI rank check was offered as "more reliable than the free auto-fetch". A model
+// searching the web for a rank is a weaker source than the page the rank is on.
+test("the AI rank check is marked experimental, and claims no reliability it hasn't got", () => {
+  const d = new JSDOM(pageHtml).window.document;
+  const fold = d.getElementById("sKey").closest("details");
+  assert.equal(fold.querySelector("summary").textContent, "Rank checks with your own Anthropic API key (paid, experimental)");
+  assert.match(fold.textContent, /It is experimental: it can miss data or find an old page, so check a surprising rank on op\.gg\./);
+  assert.doesNotMatch(pageHtml, /more reliable than the free auto-fetch/);
+  assert.equal(fold.open, false, "and it stays folded away");
+});
+
 // The header carried two names and a slogan badge beside the rank emblems and buttons
 test("the header has one name, the wordmark, and no slogan badge", () => {
   const win = bootApp();
@@ -12120,10 +12369,16 @@ test("the header has one name, the wordmark, and no slogan badge", () => {
   assert.equal(brand.textContent.trim(), "Smurf Tracker");
   for (const sel of [".top", "#settings"])
     assert.doesNotMatch(win.document.querySelector(sel).textContent, /Private by default|Summoner Vault/, sel + ", the Settings preview of the header included");
-  // nor the browser tab ("Smurf Tracker · Summoner Vault") or the lock screen
-  assert.equal(win.document.title, "Smurf Tracker");
+  // nor the browser tab ("Smurf Tracker · Summoner Vault") or the lock screen. The tab of
+  // an empty vault, and the page before the app runs (what search and link previews
+  // show), say what it tracks: the name alone made people expect a tool that finds smurfs
+  assert.equal(win.document.title, "Smurf Tracker: your League accounts, ranks and LP history");
   assert.equal(win.document.getElementById("lock").textContent.includes("Summoner Vault"), false);
-  assert.equal(pageHtml.match(/<title>([^<]*)<\/title>/)[1], "Smurf Tracker", "before the app has run, too");
+  assert.equal(pageHtml.match(/<title>([^<]*)<\/title>/)[1], "Smurf Tracker: your League accounts, ranks and LP history", "before the app has run, too");
+  const withOne = bootApp(seededAccount());
+  assert.equal(withOne.document.title, "Smurf Tracker (1)", "with accounts, the name and the count");
+  assert.match(pageHtml, /<meta name="description" content="Track your League of Legends accounts in one place: ranks, LP history and, if you want, logins\./);
+  assert.match(win.document.querySelector(".wl-s").textContent, /A Riot ID is all it takes: no login needed\./);
 });
 
 // Panel, card, notes box, chip: four borders deep. The card is the box now; chips are fills
@@ -12375,7 +12630,7 @@ test("an empty vault shows the welcome without a toolbar; the toolbar comes with
 test("an empty vault says what the app does in three steps, with Add account and the preview as buttons", () => {
   const win = bootApp();
   const grid = win.document.getElementById("grid");
-  assert.match(grid.textContent, /No accounts yet/);
+  assert.match(grid.textContent, /Track your League accounts in one place/);
   const steps = [...grid.querySelectorAll(".wl-steps li b")].map(b => b.textContent);
   assert.deepEqual(steps, ["Add an account", "Check its rank", "Log in fast"]);
   const add = win.document.getElementById("bEmptyAdd");
