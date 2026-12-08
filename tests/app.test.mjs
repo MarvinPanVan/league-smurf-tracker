@@ -1316,6 +1316,11 @@ test("a card's Login copies the username, then the password, without opening any
   await until(() => copied.length === 2, "the password to be copied");
   assert.equal(copied[1], "hunter22!");
   await until(() => /Copied, clears in 30s/.test(main("L").textContent), "the button to say when it clears");
+  // clearing is the browser's to allow, and clipboard history keeps a copy whatever the app does
+  assert.match(main("L").title, /^Cleared from the clipboard after 30 seconds if the browser allows\. Clipboard history \(Windows\+V\) keeps its own copy\.$/);
+  assert.match(appJs, /\. Cleared after 30s if the browser allows"/, "the toast says the same");
+  assert.match(pageHtml, /clears the password from the clipboard after 30 seconds if the browser allows it; clipboard history \(Windows\+V\) and clipboard apps keep their own copy/, "and Help");
+  assert.doesNotMatch(appJs, /Clears from the clipboard in 30s|clears from the clipboard in 30s/, "no plain promise left");
   await until(() => /^\s*Copy username$/.test(main("L").textContent), "and start over", 3000);
   await until(() => appGet(win, "lastCopiedSecret") === "hunter22!", "the password to be the secret that gets cleared later");
   // the eye beside it shows the saved login, and a fresh look starts at the username again

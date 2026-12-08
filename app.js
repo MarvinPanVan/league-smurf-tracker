@@ -2091,7 +2091,9 @@ async function copyText(v,label,sensitive,quiet){
       document.body.removeChild(ta);
     }catch(e2){}
   }
-  const said=ok?label+" copied"+(sensitive?". Clears from the clipboard in 30s":""):"Copy failed. Copy it by hand";
+  // "Clears in 30s" promised what the browser decides: a page out of focus can't
+  // write to the clipboard, and clipboard history keeps its own copy regardless
+  const said=ok?label+" copied"+(sensitive?". Cleared after 30s if the browser allows":""):"Copy failed. Copy it by hand";
   if(ok&&quiet){const sr=$("srSay");if(sr){sr.textContent="";requestAnimationFrame(()=>{sr.textContent=said})}}
   else toast(said);
   if(!ok)return false;
@@ -2149,8 +2151,11 @@ const LOGIN_ICON={"Copy username":"user","Copy password":"key","Add login":"plus
 function loginButtonsHTML(a,open){
   const both=a.login&&a.password, next=both&&loginSeq.has(a.id), fl=loginFlash.get(a.id);
   const label=next||(!a.login&&a.password)?"Copy password":a.login?"Copy username":"Add login";
+  // once the password is out, the tip says what clearing it can and can't do
+  const tip=fl&&fl.pw?"Cleared from the clipboard after 30 seconds if the browser allows. Clipboard history (Windows+V) keeps its own copy."
+    :both?"Copies the username, then the password":"Copies it to paste into the Riot client";
   const main=a.login||a.password
-    ?`<button data-act="copyseq" class="a-login${fl?" copied":""}" title="${both?"Copies the username, then the password":"Copies it to paste into the Riot client"}">${fl?icon("check")+(fl.pw?" Copied, clears in 30s":" Username copied"):icon(LOGIN_ICON[label])+" "+label}</button>`
+    ?`<button data-act="copyseq" class="a-login${fl?" copied":""}" title="${tip}">${fl?icon("check")+(fl.pw?" Copied, clears in 30s":" Username copied"):icon(LOGIN_ICON[label])+" "+label}</button>`
     :`<button data-act="addlogin" class="a-login" title="Save the username and password for this account">${icon(LOGIN_ICON[label])} ${label}</button>`;
   const eye=a.login||a.password||a.email||a.birthdate
     ?`<button data-act="login" class="c-lgn${open?" on":""}" aria-pressed="${open}" title="${open?"Hide":"Show"} the saved login" aria-label="${open?"Hide":"Show"} the saved login">${icon(open?"eyeOff":"eye")}</button>`:"";
@@ -8919,7 +8924,7 @@ function palResults(q){
      the password was then Login, Copy — the clicks this window exists to save. */
   const top=s&&accs[0], keys=[];
   if(top&&top.login)keys.push({type:"key",c:{n:"Copy username",s:plainName(top),i:"user",run:()=>copyText(top.login,"Username")}});
-  if(top&&top.password)keys.push({type:"key",c:{n:"Copy password",s:plainName(top)+" · clears from the clipboard in 30s",i:"key",run:()=>copyText(top.password,"Password",true)}});
+  if(top&&top.password)keys.push({type:"key",c:{n:"Copy password",s:plainName(top)+" · cleared after 30s if the browser allows",i:"key",run:()=>copyText(top.password,"Password",true)}});
   return accs.slice(0,8).map(a=>({type:"acc",a})).concat(keys,cmds.slice(0,6).map(c=>({type:"cmd",c})));
 }
 function renderPalette(){
