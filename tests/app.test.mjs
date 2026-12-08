@@ -9122,7 +9122,8 @@ test("the LP chip says when it changed; the pace is in the chart's newest tip, n
     stats: { found: true, tier: "PLATINUM", division: "II", lp: 61, wins: 38, losses: 29, updatedAt: now - 3600000 } }]);
   const card = win.document.querySelector('.card[data-id="a"]');
   assert.match(card.querySelector(".c-deltas .delta").textContent, /\+87 LP/);
-  assert.equal(card.querySelector(".c-deltas .d-cap").textContent, appGet(win, `dayAgo(${now - 3600000})`),
+  // the reading before was five days earlier, so the caption gives the span the +87 covers
+  assert.equal(card.querySelector(".c-deltas .d-cap").textContent, "since " + appGet(win, `fmtDate(isoDay(${now - 5 * D})).replace(/ \\d{4}$/, "")`),
     "the pace was a fourth way of saying going up, beside the chip, the chart and the goal");
   const tips = [...card.querySelectorAll(".lpc-pt .lpc-tip")];
   assert.match(tips.at(-1).textContent, /\+\d+ LP\/day lately$/, "it answers on the newest point instead");
@@ -11409,8 +11410,8 @@ test("the LP chip says when the change was seen, with that check's games, and go
   const win = bootApp([mk("fresh", 2 * D), mk("old", 9 * D)]);
   const doc = win.document, card = id => doc.querySelector(`.card[data-id="${id}"]`);
   const cap = card("fresh").querySelector(".c-deltas .d-cap").textContent;
-  assert.equal(cap, "3W 2L · " + appGet(win, `dayAgo(${now - 2 * D})`), "the games, and the day the change was seen");
-  assert.match(cap, /days ago$|yesterday$/);
+  // the reading before was ten days earlier: the caption gives the span, not the day it was seen
+  assert.equal(cap, "3W 2L · since " + appGet(win, `fmtDate(isoDay(${now - 12 * D})).replace(/ \\d{4}$/, "")`), "the games, and the span they fall in");
   assert.doesNotMatch(card("fresh").textContent, /since last check/i, "not 'since last check', which the next quiet check makes untrue");
   assert.doesNotMatch(card("fresh").querySelector(".c-stats")?.textContent || "", /Since last check/, "and no second figure saying the games again");
   assert.equal(card("old").querySelector(".c-deltas .delta"), null, "a change nine days old is history: no chip");
@@ -12133,8 +12134,11 @@ test("games played with no LP change get a point of their own, dated by the chec
   assert.deepEqual([h[0].t, h[0].w, h[0].l], [now - 30 * D, 10, 10], "the old point keeps what it saw");
   assert.deepEqual([h[1].t, h[1].w, h[1].l, h[1].lp], [now, 12, 12, 50], "the games are dated today");
   assert.ok(win.lastPlayedOf(acc) >= now - 1000, "played today, not a month ago");
-  const wk = win.weekRecap([acc], now);
+  // This week counts them when there is a reading near the week's start; after a
+  // 30-day gap it can't say they were played this week, and leaves the account out
+  const wk = win.weekRecap([{ history: [{ t: now - 8 * D, tier: "GOLD", division: "II", lp: 10, w: 10, l: 10 }, { t: now, tier: "GOLD", division: "II", lp: 10, w: 12, l: 12 }] }], now);
   assert.equal(wk && wk.games, 4, "This week counts the four games");
+  assert.equal(win.weekRecap([acc], now).left.length, 1);
   assert.ok(win.decayDays(acc) > 7, "four games today fill the Diamond bank: no decay warning");
   // a check that finds nothing new adds nothing
   win.applyStats(acc, { found: true, tier: "DIAMOND", division: "IV", lp: 50, wins: 12, losses: 12, updatedAt: now + 1000 });
@@ -12143,7 +12147,7 @@ test("games played with no LP change get a point of their own, dated by the chec
   const el = win.document.createElement("div");
   el.innerHTML = win.lpChangeHTML(acc);
   assert.match(el.textContent, /±0 LP/);
-  assert.match(el.textContent, /2W 2L · today/);
+  assert.match(el.textContent, /2W 2L · since \d{1,2} [A-Z][a-z]{2}$/, "played some time in the 30 days since the reading before");
   // placements raise W/L while the account stays Unranked
   const un = { id: "g2", gameName: "New", tagLine: "EUW", region: "EUW", status: "active",
     stats: { found: true, tier: "UNRANKED", division: null, lp: null, wins: 0, losses: 0, level: 31, updatedAt: now - 20 * D },
@@ -12151,6 +12155,41 @@ test("games played with no LP change get a point of their own, dated by the chec
   win.applyStats(un, { found: true, tier: "UNRANKED", division: null, lp: null, wins: 3, losses: 1, level: 31, updatedAt: now });
   assert.equal(un.history.length, 2, "placement games get their own point too");
   assert.ok(win.lastPlayedOf(un) >= now - 1000);
+});
+
+// This week measured from the last reading before the week, however old: two readings
+// eighteen days apart put all +60 LP in "This week". It counts what it can place in
+// the week now, and says what it left out.
+test("This week counts only change it can place in the week, and says what it left out", () => {
+  const D = 864e5, now = Date.now();
+  const mk = (id, label, pts) => ({ id, label, gameName: id, tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "GOLD", division: pts[pts.length - 1][2], lp: pts[pts.length - 1][3], wins: 10, losses: 10, updatedAt: now - pts[pts.length - 1][0] * D },
+    history: pts.map(([d, tier, division, lp]) => ({ t: now - d * D, tier, division, lp })) });
+  const seed = [
+    mk("gap", "Gap acc", [[18, "GOLD", "IV", 10], [0, "GOLD", "IV", 70]]),          // +60 across 18 days
+    mk("near", "Near acc", [[8, "GOLD", "II", 20], [0, "GOLD", "II", 50]]),         // reading a day before the week
+    mk("mixed", "Mixed acc", [[18, "GOLD", "I", 0], [1, "GOLD", "I", 20], [0, "GOLD", "I", 30]]),
+  ];
+  const win = bootApp(seed);
+  const wk = win.weekRecap(appGet(win, "accounts"), now);
+  assert.equal(wk.lp, 30 + 10, "Near's +30, and Mixed's +10 since its reading inside the week");
+  assert.equal(wk.moved, 2);
+  assert.deepEqual([...wk.left.map(x => x.a.id)].sort(), ["gap", "mixed"], "what changed across an 18-day gap is left out");
+  const tile = win.document.getElementById("weekStat");
+  assert.ok(tile, "the tile is there");
+  assert.match(tile.textContent, /\+40/);
+  assert.match(tile.textContent, /leaves out 2 accounts with no reading near the week's start/);
+  // one account alone: named, with the date of its last reading before the week
+  const one = win.weekRecap([seed[0]], now);
+  assert.equal(one.moved, 0);
+  assert.equal(one.lp, 0, "+60 is not this week's");
+  // the card says the span instead of "today"
+  const el = win.document.createElement("div");
+  el.innerHTML = win.lpChangeHTML(appGet(win, "accounts.find(a => a.id === 'gap')"));
+  assert.match(el.textContent, /\+60 LP/);
+  assert.match(el.textContent, /since \d{1,2} [A-Z][a-z]{2}$/, "since the reading before, not \"today\"");
+  el.innerHTML = win.lpChangeHTML(appGet(win, "accounts.find(a => a.id === 'mixed')"));
+  assert.match(el.textContent, /today$/, "readings a day apart still say when");
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons

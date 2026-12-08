@@ -3527,27 +3527,38 @@ async function newSeasonAll(){
    which the band over the grid already says: the same week however often the
    app is opened. Like Group climb, an account first checked during the week
    counts from that check, and a new season inside the week starts it afresh
-   rather than reading as a fall to Iron. */
+   rather than reading as a fall to Iron.
+   It measures from the last reading before the week. When that reading is more
+   than two days older than the week, nothing says how much of the change since
+   happened inside it: +60 across eighteen days was all put in "This week". Such
+   an account counts from its first reading inside the week, and the tile names
+   what it left out. */
 function weekRecap(pool,now=Date.now()){
-  const from=now-7*86400000;
-  let lp=0,games=0,moved=0,best=null;
+  const from=now-7*86400000, near=from-2*86400000;
+  let lp=0,games=0,moved=0,best=null;const left=[];
   for(const a of pool||[]){
     const pts=(a.history||[]).filter(h=>+h.t&&+h.t<=now&&ladderLP(h)!=null).sort((x,y)=>x.t-y.t);
     if(!pts.length)continue;
     const last=pts[pts.length-1];
     if(last.t<from)continue; // not checked this week: no telling what it did
-    let start=pts[0];
+    let start=pts[0],si=0;
     for(let i=0;i<pts.length;i++){
-      if(pts[i].t<=from)start=pts[i];
-      else if(i&&seasonBreak(pts[i-1],pts[i]))start=pts[i];
+      if(pts[i].t<=from){start=pts[i];si=i}
+      else if(i&&seasonBreak(pts[i-1],pts[i])){start=pts[i];si=i}
     }
-    if(start===last)continue;
+    if(start.t<near){
+      const first=pts[si+1];
+      if(first&&!seasonBreak(start,first)&&(ladderLP(first)!==ladderLP(start)||(first.w!=null&&start.w!=null&&first.w+first.l!==start.w+start.l)))
+        left.push({a,since:start.t});
+      start=first;
+    }
+    if(!start||start===last)continue;
     const d=ladderLP(last)-ladderLP(start);
     lp+=d;moved++;
     if(last.w!=null&&last.l!=null&&start.w!=null&&start.l!=null)games+=Math.max(0,(last.w+last.l)-(start.w+start.l));
     if(d>0&&(!best||d>best.d))best={a,d:Math.round(d)};
   }
-  return moved?{lp:Math.round(lp),games,moved,best}:null;
+  return moved||left.length?{lp:Math.round(lp),games,moved,best,left}:null;
 }
 function poolLpTrend(pool){
   // Average absolute ladder position across the counted pool (same scale as the
@@ -4440,9 +4451,13 @@ function renderDash(){
       /* Two LP figures sat side by side here, +286 this week and +246 for the group,
          and read as a contradiction: this one is a total across the accounts, the
          group's is an average per account over a longer stretch. Each says which. */
-      const note="total of "+week.moved+" account"+(week.moved===1?"":"s")
+      const note=(week.moved?"total of "+week.moved+" account"+(week.moved===1?"":"s")
         +(week.games?" · "+week.games+" game"+(week.games===1?"":"s"):"")
-        +(week.best?" · best "+nameOf(week.best.a)+" +"+week.best.d:"");
+        +(week.best?" · best "+nameOf(week.best.a)+" +"+week.best.d:""):"")
+        // its change since an older reading can't be put inside the week
+        +(week.left.length?(week.moved?" · ":"")+"leaves out "+(week.left.length===1
+          ?nameOf(week.left[0].a)+": no reading between "+fmtDate(isoDay(week.left[0].since))+" and this week"
+          :week.left.length+" accounts with no reading near the week's start"):"");
       const inner=`<div class="k">This week</div><div class="v">${week.lp>0?"+":week.lp<0?"−":""}${fmtN(Math.abs(week.lp))} <small>LP</small></div><div class="s-note">${note}</div>`;
       return week.best?`<button class="stat stat-b" id="weekStat" data-next="${idAttr(week.best.a.id)}" title="The last seven days across the counted accounts. Click to see the best climber">${inner}</button>`
         :`<div class="stat" id="weekStat" title="The last seven days across the counted accounts">${inner}</div>`;
@@ -5941,14 +5956,18 @@ function lpChangeHTML(a){
   if(!last)return "";
   const g=gamesSince(hist), games=g&&g.to===last.t?wlText(g.w,g.l)+" · ":"";
   const title="The change the last new reading found, "+fmtDate(isoDay(last.t));
+  /* "+60 LP · today" after eighteen days without a reading said it all happened
+     today. With the reading before more than two days back, it says the span. */
+  const before=hist[hist.length-2];
+  const when=before&&(+last.t||0)-(+before.t||0)>2*864e5?"since "+fmtDate(isoDay(before.t)).replace(/ \d{4}$/,""):dayAgo(last.t);
   // games that left the LP where it was are news too: "±0 LP · 2W 2L · today"
   if(!dv){
     if(!games||ladderLP(last)==null||Date.now()-(+last.t||0)>DELTA_FOR)return "";
     return '<span class="delta" title="'+esc(title)+'">±0 LP</span>'
-      +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+dayAgo(last.t))}</span></span>`;
+      +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+when)}</span></span>`;
   }
   return '<span class="delta '+(dv>0?"d-up":"d-down")+'" title="'+esc(title)+'">'+(dv>0?"▲ +":"▼ -")+fmtN(Math.abs(dv))+' LP</span>'
-    +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+dayAgo(last.t))}</span></span>`;
+    +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+when)}</span></span>`;
 }
 /* A phone's list row is the name and the rank: the Riot ID, the record, the change
    and the goal are columns it has no room for. Opened, it showed none of them
