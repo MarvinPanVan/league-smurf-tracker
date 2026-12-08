@@ -12479,6 +12479,21 @@ test("a Wall tile says banned, restricted, resting or out of date in one word in
   assert.deepEqual(cue("oldban"), ["Banned", "t-cue t-ban"], "banned is the one word, however old the reading");
 });
 
+// Small grey text all met 4.5:1; two things didn't: an unset star's outline (2.8:1, under
+// the 3:1 a control needs) and the header's filters while another one was on (2.9:1)
+test("the faint parts of the page stay readable: star outlines at 3:1, stepped-back filters at 4.5:1", () => {
+  const L = h => { const x = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2]; };
+  const cr = (a, b) => { const x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const mix = (f, b, o) => "#" + [1, 3, 5].map(i => Math.round(parseInt(f.slice(i, i + 2), 16) * o + parseInt(b.slice(i, i + 2), 16) * (1 - o)).toString(16).padStart(2, "0")).join("");
+  const tok = n => html.match(new RegExp("--" + n + ":(#[0-9a-f]{6})"))[1];
+  const star = html.match(/\n  \.star\{[^}]*color:(#[0-9a-f]{6})/)[1];
+  for (const bg of ["panel", "panel2"]) assert.ok(cr(star, tok(bg)) >= 3, "an unset star against --" + bg);
+  const o = +html.match(/\.rib-row:has\(\.rib-i\.on\) \.rib-i:not\(\.on\)\{opacity:([\d.]+)\}/)[1];
+  assert.ok(cr(mix(tok("muted"), tok("bg"), o), tok("bg")) >= 4.5, "grey filter labels, stepped back");
+  for (const t of ["muted", "faint"]) for (const bg of ["bg", "panel", "panel2", "panel3"])
+    assert.ok(cr(tok(t), tok(bg)) >= 4.5, `--${t} on --${bg}: small text`);
+});
+
 // The header carried two names and a slogan badge beside the rank emblems and buttons
 test("the header has one name, the wordmark, and no slogan badge", () => {
   const win = bootApp();

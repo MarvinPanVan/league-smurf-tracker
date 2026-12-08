@@ -255,8 +255,9 @@
   .rib-i.on{background:color-mix(in srgb,var(--gold) 12%,transparent);border-color:color-mix(in srgb,var(--gold) 45%,transparent)}
   .rib-crest{width:22px;height:22px;flex-shrink:0}
   .rib-t b{font-weight:600}
-  /* while one is the filter, the others step back */
-  .rib-row:has(.rib-i.on) .rib-i:not(.on){opacity:.55}
+  /* while one is the filter, the others step back, still readable: at .55 the grey
+     labels were 2.9:1 against the page, at .8 they keep 4.5:1 */
+  .rib-row:has(.rib-i.on) .rib-i:not(.on){opacity:.8}
   .rib-row:has(.rib-i.on) .rib-i:not(.on):hover{opacity:1}
   /* wraps: with four states at once ("1 unranked · 1 never checked · 1 banned ·
      2 need a refresh") one unbroken line was 403px, and a phone's page grew to fit it */
@@ -1177,7 +1178,9 @@
   .c-ref:hover:not(:disabled){background:#ffffff0d;border-color:var(--line)}
   .c-ref:disabled{opacity:.7;cursor:default}
   .rid:hover,.star:hover,.eye-btn:hover{background:none;border-color:transparent}
-  .star{font-size:calc(18px*var(--ts));color:var(--line2);line-height:1;display:inline-flex;transition:color .15s ease,transform .15s ease}
+  /* the outline of a star not yet set is a control, so 3:1 against the card: --line2
+     was 2.8:1 */
+  .star{font-size:calc(18px*var(--ts));color:#6a7683;line-height:1;display:inline-flex;transition:color .15s ease,transform .15s ease}
   .star:hover{color:var(--star);transform:scale(1.12)}
   .star svg{fill:none;stroke:currentColor;stroke-width:1.7}
   .star.on{color:var(--star)}
