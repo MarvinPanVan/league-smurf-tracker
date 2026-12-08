@@ -1973,10 +1973,6 @@
   .pv-note[hidden]{display:none}
   .f-note{margin:0;font-size:calc(12px*var(--ts));color:var(--faint);line-height:1.5;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
   .f-note .ico{width:13px;height:13px;flex:0 0 auto}
-  .f-note.open{color:var(--warn-txt)}
-  .f-link{all:unset;cursor:pointer;color:var(--teal-txt);text-decoration:underline;text-underline-offset:2px}
-  .f-link:hover{color:var(--text)}
-  .f-link:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:2px}
   .hidden{display:none!important}
   .empty{padding:64px 24px;text-align:center;color:var(--muted);font-size:calc(14px*var(--ts));line-height:1.7}
   .empty .d{height:84px;margin-bottom:20px;display:flex;align-items:center;justify-content:center}

@@ -6929,13 +6929,25 @@ function clearFieldError(id){
 }
 function clearFormErrors(){clearFieldError("fName");clearFieldError("fTag")}
 /* What happens to the password, under the box: it was the placeholder, in the
-   password's monospace, gone at the first letter. Without a master password the
-   line offers to set one; leaving a form with typing in it asks first. */
+   password's monospace, gone at the first letter. A password is only saved
+   encrypted now; without a master password the line says saving asks for one. */
 function renderPassNote(){
   const el=$("fPassNote");
-  el.classList.toggle("open",!vaultPassword);
   setHTML(el,vaultPassword?`${icon("lock")}<span>Encrypted with your master password</span>`
-    :`<span>Saved in this browser without encryption.</span><button type="button" class="f-link" id="fSetMaster">Set a master password</button>`);
+    :`${icon("lock")}<span>Kept encrypted: saving a new password asks you to choose a master password first</span>`);
+}
+/* The app warned that a password would be saved without encryption, and saved it.
+   On a gaming PC, where the malware that goes after browser data is common, a vault
+   in plain text is the thing it reads. A new or changed password now waits for a
+   master password, asked for right here; the account saves once it is set. A vault
+   saved before this, or a backup imported, still loads with its passwords as they
+   are (the lock prompt keeps asking about those). */
+function askMasterForPassword(){
+  return ask({title:"Choose a master password",
+    body:"Passwords are kept encrypted, and this unlocks them when you open the app. Face ID, a fingerprint or Windows Hello can stand in for it once set up in Settings › Security. It can't be recovered if lost.",
+    fields:[{label:"Master password",type:"password",ac:"new-password"},{label:"The same again",type:"password",ac:"new-password"}],
+    check:v=>v[0].length<4?"At least 4 characters":v[0]!==v[1]?"The two passwords don't match":"",ok:"Set it and save"})
+    .then(v=>v?setVaultPassword(v[0]):false);
 }
 function closeForm(){$("form").classList.add("hidden");editingId=null}
 /* Only "Set a master password" asked before dropping what the form held. Escape,
@@ -6997,12 +7009,6 @@ $("fMoreBtn").addEventListener("click",e=>{
      Not scrolled to: the box clips while it grows, and the field is just below. */
   if(on&&e.detail===0)$("fLabel").focus({preventScroll:true});
 });
-$("fPassNote").addEventListener("click",async e=>{
-  if(!e.target.closest("#fSetMaster"))return;
-  if(formDirty()&&!await leaveForm())return;
-  openSettings("security");
-  setTimeout(()=>{const f=$("sVaultPass");if(f){f.scrollIntoView&&f.scrollIntoView({block:"center"});f.focus()}},60);
-});
 $("fTag").addEventListener("input",regionFromTagField);
 $("fRegion").addEventListener("change",()=>{$("fRegion").dataset.picked="1"});
 function submitForm(){
@@ -7026,6 +7032,17 @@ function submitForm(){
       &&a.tagLine.toLowerCase()===tagLine.toLowerCase()
       &&a.region===$("fRegion").value);
     if(dup&&!(previewMode&&!editingId)){fieldError("fName","Already in the vault as "+plainName(dup));$("fName").focus();return}
+  }
+  // a new or changed password is saved encrypted or not at all (see askMasterForPassword)
+  {
+    const pw=$("fPass").value, was=editingId?((accounts.find(x=>x.id===editingId)||{}).password||""):"";
+    if(pw&&pw!==was&&!vaultPassword&&!(previewMode&&editingId)){
+      askMasterForPassword().then(ok=>{
+        if(ok)submitForm();
+        else if(!$("form").classList.contains("hidden"))toast("Not saved yet: choose a master password, or empty the password box to save the account without it");
+      });
+      return;
+    }
   }
   // the first account of your own: the example data makes way for it
   if(previewMode&&!editingId){previewMode=false;accounts=[]}

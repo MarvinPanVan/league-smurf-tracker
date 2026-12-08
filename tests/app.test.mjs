@@ -8823,42 +8823,50 @@ test("a missing Riot name or tag is said under the field, not in a toast over th
 });
 
 // "Stored unencrypted, locally" was the field's placeholder, set in the password's
-// monospace and gone at the first letter typed
-test("what happens to the password is a line under the box, with a way to set a master password", async () => {
-  const win = bootApp();
+// monospace and gone at the first letter typed. Then the line under the box said the
+// password would be saved without encryption, and saved it. A new or changed password
+// is now saved encrypted or not at all: saving asks for a master password right there.
+test("a new password is saved only under a master password, asked for when you save", async () => {
+  const legacy = { id: "old", gameName: "Old", tagLine: "EUW", region: "EUW", status: "active", login: "me", password: "plain-from-before" };
+  const win = bootApp([legacy]);
   const doc = win.document, $ = id => doc.getElementById(id);
+  win.ask = win.__ask;
+  // an account saved before this keeps its password, and edits to it don't ask
+  runScript(win, 'openForm(accounts[0])');
+  $("fLabel").value = "Renamed";
+  $("fSave").click(); await tick();
+  assert.ok($("form").classList.contains("hidden"), "saved without a question");
+  assert.equal(appGet(win, "accounts[0].password"), "plain-from-before");
+  // a new account with a password
   $("bAdd").click();
   assert.ok(!$("fPass").getAttribute("placeholder"), "no placeholder to vanish");
   assert.ok($("fPassNote").closest(".pw-fld"), "under the password box");
-  assert.match($("fPassNote").textContent, /Saved in this browser without encryption/);
+  assert.match($("fPassNote").textContent, /^Kept encrypted: saving a new password asks you to choose a master password first$/);
+  assert.equal($("fSetMaster"), null, "no link away from the form");
+  $("fName").value = "New"; $("fTag").value = "EUW";
   $("fPass").value = "hunter22!";
-  $("fPass").dispatchEvent(new win.Event("input", { bubbles: true }));
-  assert.match($("fPassNote").textContent, /without encryption/, "still said once there is a password");
-  // with something typed, the link asks before leaving the form; a no keeps it
-  let asked = 0;
-  win.ask = async () => { asked++; return false; };
-  $("fSetMaster").click();
-  await tick();
-  assert.equal(asked, 1);
-  assert.ok(!$("form").classList.contains("hidden"), "the form and what's in it stay");
-  win.ask = async () => { asked++; return "ok"; };
-  $("fSetMaster").click();
-  await tick();
-  assert.ok($("form").classList.contains("hidden"));
-  assert.ok(!$("settings").classList.contains("hidden"));
-  assert.equal($("settings").dataset.tab, "security", "at the master password");
-  // an untouched form has nothing to lose, so it just goes
-  $("settings").querySelector("[data-close-panel]").click();
-  $("bAdd").click(); asked = 0;
-  $("fSetMaster").click();
-  assert.equal(asked, 0);
-  assert.equal($("settings").dataset.tab, "security");
-  // with a master password, the line says the password is encrypted, and offers nothing
-  runScript(win, "vaultPassword='correct horse'");
-  $("settings").querySelector("[data-close-panel]").click();
+  $("fSave").click(); await tick();
+  assert.ok(!$("askModal").classList.contains("hidden"), "it asks");
+  assert.equal($("askTitle").textContent, "Choose a master password");
+  assert.equal(appGet(win, "accounts.length"), 1, "nothing saved yet");
+  $("askCancel").click(); await tick(); await tick();
+  assert.ok(!$("form").classList.contains("hidden"), "a no keeps the form and what's in it");
+  assert.equal($("fPass").value, "hunter22!");
+  assert.equal(appGet(win, "accounts.length"), 1);
+  // yes, with a master password
+  $("fSave").click(); await tick();
+  $("askF0").value = "correct horse"; $("askF1").value = "correct hors";
+  $("askOk").click(); await tick();
+  assert.equal($("askErr").textContent, "The two passwords don't match");
+  $("askF1").value = "correct horse";
+  $("askOk").click();
+  await until(() => appGet(win, "accounts.length") === 2, "the account to save once the vault is locked");
+  assert.equal(appGet(win, "vaultPassword"), "correct horse");
+  assert.equal(appGet(win, "accounts.find(a => a.gameName === 'New').password"), "hunter22!");
+  await until(() => encrypted(win), "the vault on disk to be encrypted");
+  // with a master password, the line says the password is encrypted, and asks nothing
   $("bAdd").click();
   assert.match($("fPassNote").textContent, /^Encrypted with your master password$/);
-  assert.equal($("fSetMaster"), null);
 });
 
 // The ⋯ menu led with the plaintext export, put Delete all mid-list and Settings last
@@ -9016,20 +9024,21 @@ test("a banned card shows no movement and no Refresh; a live one with the same r
 });
 
 // Logins sat in plain text unless someone found Settings → Security: now it asks
-test("saving a password into an unencrypted vault asks for a master password, and can set one", async () => {
-  const win = bootApp();
-  win.check = async () => null;
+// A password typed into the form is saved encrypted or not at all now (the form asks for
+// the master password itself). A vault that already holds plain passwords, saved before
+// that or imported, is what the lock prompt is for.
+test("a vault that already holds plain passwords is asked to set a master password, and can", async () => {
+  const fresh = bootApp();
+  fresh.check = async () => null;
+  const fd = fresh.document;
+  fd.getElementById("bAdd").click();
+  fd.getElementById("fName").value = "NoPass"; fd.getElementById("fTag").value = "EUW";
+  fd.getElementById("fSave").click();
+  assert.equal(appGet(fresh, "accounts.length"), 1, "no password, nothing to ask");
+  assert.ok(fd.getElementById("lockPrompt").classList.contains("hidden"));
+  const win = bootApp([{ id: "a", gameName: "A", tagLine: "1", region: "EUW", status: "active", tags: [], history: [], stats: null, password: "hunter22" }]);
   const doc = win.document, open = () => !doc.getElementById("lockPrompt").classList.contains("hidden");
-  assert.equal(open(), false, "an empty vault has nothing to protect");
-  const add = (name, pass) => {
-    doc.getElementById("bAdd").click();
-    doc.getElementById("fName").value = name; doc.getElementById("fTag").value = "EUW";
-    doc.getElementById("fPass").value = pass; doc.getElementById("fSave").click();
-  };
-  add("NoPass", "");
-  assert.equal(open(), false, "no password saved, nothing to ask");
-  add("WithPass", "hunter22");
-  assert.ok(open(), "a password just went into plain-text storage");
+  assert.ok(open(), "a password sits in plain-text storage");
   doc.getElementById("lpPass").value = "correct horse"; doc.getElementById("lpPass2").value = "correct hose";
   doc.getElementById("lpSet").click();
   await new Promise(r => setTimeout(r, 30));
