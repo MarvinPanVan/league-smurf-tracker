@@ -110,8 +110,11 @@ const STATUS={active:{label:"Active",short:"Active",color:"#3ddc84"},resting:{la
 
 // ---------- state ----------
 let accounts=[];
-const APP_VERSION="2.30.1";
+const APP_VERSION="2.30.2";
 const APP_CHANGELOG=[
+  {v:"2.30.2",items:[
+    "Champion names with an apostrophe show as written: Kai'Sa, not Kai&#x27;Sa",
+  ]},
   {v:"2.30.1",items:[
     "The installed app opens offline again on smurf-tracker.pages.dev",
     "A mistyped address shows a short not-found page and goes on to the app, and a message on screen moves out of the way when a window opens or closes",

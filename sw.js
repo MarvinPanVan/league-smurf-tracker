@@ -2,7 +2,7 @@
 // (e.g. GitHub Pages) — service workers cannot register on file:// pages, so
 // opening the HTML file directly just skips all of this, which is fine.
 // Bump SW cache so each release reaches hosted installs.
-const CACHE = "smurf-tracker-cache-v125";
+const CACHE = "smurf-tracker-cache-v126";
 // "./" is the shell. Cloudflare Pages answers /index.html with a redirect to /, and a
 // browser refuses a redirected response as the answer to a page load, so the page is
 // kept under the address Pages serves it at.
