@@ -1511,6 +1511,9 @@
   /* the warning colour, not an amber of its own: a hard-coded hex sat a shade off --warn,
      so "Decay in ~7d" and "No 2-step" were two different yellows on one card */
   .d-warn{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,transparent)}
+  /* the decay bank nobody has seen yet: a question, not a warning, and the way to answer it */
+  button.delta.d-unk{font-family:inherit;line-height:inherit;color:var(--muted);background:transparent;border:1px dashed color-mix(in srgb,var(--muted) 45%,transparent);cursor:pointer}
+  button.delta.d-unk:hover{color:var(--text);border-color:var(--muted)}
   .wl .ready{color:var(--teal-txt);font-weight:600}
   /* short of the 20 champions ranked needs: amber, like other things to do; not
      written down: plain, a condition rather than a promise */

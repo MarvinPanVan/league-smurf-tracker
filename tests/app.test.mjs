@@ -1233,7 +1233,10 @@ test("the release notes are the running version's own changelog entry", async ()
 test("decay: Diamond and up are warned before their bank runs out, from the games seen between checks", () => {
   const D = 86400000, now = Date.now();
   const acc = (id, tier, rows, cur) => ({ id, region: "EUW", gameName: id, tagLine: "1", status: "active", tags: [],
-    history: rows.map(([ago, g]) => ({ t: now - ago * D, tier, division: tier === "DIAMOND" ? "II" : null, lp: 50, w: g, l: 0 })),
+    // a Platinum reading just before: the app saw the account reach this tier, so it
+    // started with a full bank (first seen already there, the bank is unknown)
+    history: [...(tier === "PLATINUM" ? [] : [{ t: now - (rows[0][0] + 0.01) * D, tier: "PLATINUM", division: "I", lp: 99, w: rows[0][1], l: 0 }]),
+      ...rows.map(([ago, g]) => ({ t: now - ago * D, tier, division: tier === "DIAMOND" ? "II" : null, lp: 50, w: g, l: 0 }))],
     stats: { found: true, tier, division: tier === "DIAMOND" ? "II" : null, lp: 50, wins: cur, losses: 0, updatedAt: now - 3600000 } });
   const win = bootApp([
     acc("idle", "DIAMOND", [[20, 100]], 100),          // reached 20 days ago, no game since: 28 - 20 = 8, today ~7
@@ -1372,16 +1375,16 @@ test("Suggested game names the account to play: about to decay first, then one a
   assert.equal(tile(sitting).querySelector(".k").textContent, "Suggested game");
   assert.equal(tile(sitting).querySelector(".v").textContent, "Not played in 20 days");
   assert.equal(tile(sitting).querySelector(".s-note").textContent, "old");
-  const urgent = acc("dia", "DIAMOND", 2, { history: [{ t: now - 25 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
+  const urgent = acc("dia", "DIAMOND", 2, { history: [{ t: now - 25.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 10, l: 10 }, { t: now - 25 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
   const both = bootApp([acc("old", "GOLD", 20), urgent]);
   assert.equal(tile(both).dataset.next, "dia", "an account about to decay comes before one that has merely sat");
   assert.match(tile(both).querySelector(".v").textContent, /^Decays in \d days?$/);
   assert.equal(tile(both).querySelector(".s-note").textContent, "dia");
-  const gone = acc("gone", "DIAMOND", 2, { history: [{ t: now - 35 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
+  const gone = acc("gone", "DIAMOND", 2, { history: [{ t: now - 35.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 10, l: 10 }, { t: now - 35 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
   assert.equal(tile(bootApp([gone])).querySelector(".v").textContent, "Decaying now, play a ranked game");
   // Suggested game already names the one account at risk: a "Decay risk 1" tile beside it said it twice
   assert.equal(both.document.querySelector('#dash [data-flag="decay"]'), null, "one at risk is said once, by Play next");
-  const dia2 = acc("dia2", "DIAMOND", 2, { history: [{ t: now - 24 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
+  const dia2 = acc("dia2", "DIAMOND", 2, { history: [{ t: now - 24.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 10, l: 10 }, { t: now - 24 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
   const two = bootApp([acc("old", "GOLD", 20), urgent, dia2]);
   assert.equal(two.document.querySelector('#dash [data-flag="decay"] .v').textContent, "2", "two at risk: the tile counts and filters them");
   tile(both).click();
@@ -2859,7 +2862,7 @@ test("Settings is five tabs, one section at a time, and a step that needs a fiel
 test("Discord decay alerts: switched on in Alerts, the worker gets a list of Diamond+ estimates and a token of its own", async () => {
   const now = Date.now(), D = 86400000;
   const acc = (id, tier, extra) => Object.assign({ id, region: "EUW", gameName: id, tagLine: "1", status: "active", tags: [],
-    history: [{ t: now - 10 * D, tier, division: "II", lp: 40, w: 100, l: 90 }],
+    history: [{ t: now - 10.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 100, l: 90 }, { t: now - 10 * D, tier, division: "II", lp: 40, w: 100, l: 90 }],
     stats: { found: true, tier, division: "II", lp: 40, wins: 100, losses: 90, updatedAt: now - D } }, extra);
   const win = bootApp([acc("d", "DIAMOND", { label: "Main" }), acc("g", "GOLD"), acc("banned", "DIAMOND", { status: "banned" })]);
   const doc = win.document;
@@ -8358,7 +8361,9 @@ test("the ⋯ menu is grouped and marked, not ten lines of grey text", () => {
     ["Edit", "Look up", "Mark", "Vault"],
     "named groups — a hairline never says what either side of it is");
   const items = [...m.querySelectorAll("button,.cm-link")];
-  assert.equal(items.length, 12, "twelve: Season reset and the stats setting live where they belong; Refresh rank and Add note came in");
+  // twelve, and on this Diamond account Decay days… (for the days banked the client shows)
+  assert.equal(items.length, 13, "Season reset and the stats setting live where they belong; Refresh rank and Add note came in");
+  assert.ok(items.some(b => b.textContent.trim() === "Decay days…"));
   for (const b of items) assert.ok(b.querySelector("svg.ico"), `"${b.textContent.trim()}" carries a mark`);
   // The account name used to sit at the top as the one row that was not an item,
   // which is exactly the row that got clipped once the list had to scroll.
@@ -12212,6 +12217,51 @@ test("Ready for ranked counts the champions owned, and says so when it doesn't k
   el.value = "is:ready"; el.dispatchEvent(new win.Event("input", { bubbles: true }));
   await until(() => win.document.querySelectorAll(".card").length === 2, "is:ready to narrow");
   assert.deepEqual([...win.document.querySelectorAll(".card")].map(c => c.dataset.id).sort(), ["plenty", "unknown"]);
+});
+
+// A Diamond account first seen already at Diamond was taken to have a full 28-day bank,
+// so after a month away it looked safe for four more weeks. What it banked is unknown
+// until games fill the bank, or the number the client shows is typed in.
+test("decay: a bank nobody has seen is unknown until games fill it or the client's number is typed in", async () => {
+  const D = 864e5, now = Date.now();
+  const acc = (id, tier, rows, extra) => Object.assign({ id, region: "EUW", gameName: id, tagLine: "1", status: "active", tags: [],
+    history: rows.map(([ago, g, t]) => ({ t: now - ago * D, tier: t || tier, division: "II", lp: 50, w: g, l: 0 })),
+    stats: { found: true, tier, division: "II", lp: 50, wins: rows.at(-1)[1], losses: 0, updatedAt: now - rows.at(-1)[0] * D } }, extra || {});
+  const win = bootApp([
+    acc("new", "DIAMOND", [[20, 100]]),                        // first seen at Diamond, twenty days ago
+    acc("filled", "DIAMOND", [[20, 100], [1, 104]]),           // four games since: 4 × 7 days tops any bank up
+    acc("master", "MASTER", [[10, 300], [1, 303]]),            // Master: three games can't fill 14 days
+    acc("typed", "DIAMOND", [[20, 100]], { decaySet: { days: 5, at: now - 3600e3 } }),
+    acc("bad", "DIAMOND", [[20, 100]], { decaySet: { days: 40, at: -1 } }),
+  ]);
+  const get = expr => appGet(win, expr);
+  const days = id => get(`decayDays(accounts.find(a => a.id === "${id}"))`);
+  const unknown = id => get(`decayUnknown(accounts.find(a => a.id === "${id}"))`);
+  assert.equal(days("new"), null, "no number made up");
+  assert.equal(unknown("new"), true);
+  assert.equal(unknown("filled"), false, "enough games: known whatever it started at");
+  assert.ok(days("filled") > 7, "games counted at the middle of the gap: about 17 days left");
+  assert.equal(unknown("master"), true, "three games bank 3 of Master's 14 days: still unknown");
+  assert.equal(days("typed"), 4, "five days typed in an hour ago");
+  assert.equal(get(`"decaySet" in accounts.find(a => a.id === "bad")`), false, "a malformed one is dropped on load");
+  const card = id => win.document.querySelector(`.card[data-id="${id}"]`);
+  assert.equal(card("new").querySelector(".d-unk").textContent, "Decay days unknown");
+  assert.match(card("typed").textContent, /Decay in ~4d/);
+  assert.equal(card("filled").querySelector(".d-unk"), null);
+  // no warning and no Discord alert from a guess
+  assert.deepEqual([...get("watchList()").map(x => x.name)].sort(), ["filled", "typed"]);
+  assert.deepEqual([...get("accounts.filter(decayRisk).map(a => a.id)")], ["typed"]);
+  // the chip asks for the client's number
+  win.ask = win.__ask;
+  const $ = id => win.document.getElementById(id);
+  card("new").querySelector(".d-unk").click(); await tick();
+  assert.equal($("askTitle").textContent, "Decay days banked");
+  $("askF0").value = "30"; $("askOk").click(); await tick();
+  assert.match($("askErr").textContent, /0 to 28/, "Diamond banks 28 at most");
+  $("askF0").value = "12"; $("askOk").click(); await tick();
+  await until(() => days("new") === 11 || days("new") === 12, "the typed days to count");
+  assert.ok(card("new").querySelector(".d-unk") === null, "known now");
+  assert.ok(get(`accounts.find(a => a.id === "new").decaySet.at`) > now - 1000);
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons

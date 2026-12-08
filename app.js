@@ -569,8 +569,10 @@ function rotationDays(a){
 const DECAY_RULES={DIAMOND:{cap:28,per:7,lp:50},MASTER:{cap:14,per:1,lp:75},GRANDMASTER:{cap:14,per:1,lp:75},CHALLENGER:{cap:14,per:1,lp:75}};
 function decayDays(a){
   const st=decayState(a);
-  return st?Math.floor(st.bank-(Date.now()-st.at)/86400000):null;
+  return st&&st.known?Math.floor(st.bank-(Date.now()-st.at)/86400000):null;
 }
+// Diamond and up, and nothing has said how many days it has banked
+function decayUnknown(a){const st=isLive(a)&&decayState(a);return !!st&&!st.known}
 // The bank of decay protection as of the latest reading — what decayDays counts
 // down from, and what the worker's daily alert check carries forward.
 function decayState(a){
@@ -585,17 +587,30 @@ function decayState(a){
   // back to where this stretch at Diamond and up began (a lower tier, or a new season)
   let i=pts.length-1;
   while(i>0&&DECAY_RULES[pts[i-1].tier]&&pts[i-1].g<=pts[i].g)i--;
-  let rule=DECAY_RULES[pts[i].tier], bank=rule.cap;
-  for(let k=i+1;k<pts.length;k++){
-    const r=DECAY_RULES[pts[k].tier];
-    if(r.cap!==rule.cap){rule=r;bank=r.cap}   // promoted to Master or dropped to Diamond: that tier's own start
-    const half=(pts[k].t-pts[k-1].t)/D/2, games=Math.max(0,pts[k].g-pts[k-1].g);
-    bank=Math.max(0,bank-half);
-    if(games)bank=Math.min(rule.cap,bank+games*rule.per);
-    bank=Math.max(0,bank-half);
+  /* Seen reaching this stretch, the account starts it with a full bank. First seen
+     already in it, the bank could be anything: it was taken as full, so a Diamond
+     account added after a month away looked safe for four weeks. Walk it from an
+     empty bank and from a full one; once they agree (enough games filled it) the
+     number is known. Until then it is unknown, unless the days the client shows
+     were typed in, which start the walk from that moment. */
+  let rule=DECAY_RULES[pts[i].tier], lo=i>0?rule.cap:0, hi=rule.cap;
+  let walk=pts.slice(i);
+  const set=a.decaySet;
+  if(set&&+set.at>=pts[i].t){
+    let j=i;while(j+1<pts.length&&pts[j+1].t<=+set.at)j++;
+    rule=DECAY_RULES[pts[j].tier];
+    lo=hi=Math.max(0,Math.min(rule.cap,Number(set.days)||0));
+    walk=[{...pts[j],t:+set.at},...pts.slice(j+1)];
   }
-  const last=pts[pts.length-1];
-  return{bank,at:last.t,games:last.g,tier:last.tier};
+  const step=(b,half,games,rl)=>{b=Math.max(0,b-half);if(games)b=Math.min(rl.cap,b+games*rl.per);return Math.max(0,b-half)};
+  for(let k=1;k<walk.length;k++){
+    const r=DECAY_RULES[walk[k].tier];
+    if(r.cap!==rule.cap){rule=r;lo=hi=r.cap}   // promoted to Master or dropped to Diamond: that tier's own start
+    const half=Math.max(0,walk[k].t-walk[k-1].t)/D/2, games=Math.max(0,walk[k].g-walk[k-1].g);
+    lo=step(lo,half,games,rule);hi=step(hi,half,games,rule);
+  }
+  const last=walk[walk.length-1];
+  return{bank:hi,lo,known:hi-lo<0.5,at:last.t,games:last.g,tier:last.tier};
 }
 /* Building an account: ranked opens at level 30 (and 20 champions owned, which no
    source shows). Until then the level is the account's progress; at 30 and still
@@ -1175,6 +1190,7 @@ const ICON={
   note:'<path d="M6.5 3H18a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3z"/><line x1="8" y1="8.5" x2="16" y2="8.5"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="15.5" x2="13" y2="15.5"/>',
   // the stale timestamp's warning, drawn so it looks the same on every system
   alert:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   /* A hot streak. It was a 🔥 emoji, and the flame is the right picture — it is the
      emoji part that was wrong: a cartoon on one phone, a flat glyph on another. Same
      flame, drawn, so it looks one way everywhere and still runs warm. */
@@ -1238,6 +1254,7 @@ function sanitizeAccount(a){
   if(a.puuid!=null&&!validPuuid(a.puuid))delete a.puuid;
   if(a.mastery!=null){a.mastery=normMastery(a.mastery);if(!a.mastery)delete a.mastery}
   if(a.masteryAt!=null&&!(Number(a.masteryAt)>0))delete a.masteryAt;
+  if("decaySet" in a){const d=a.decaySet;if(!d||typeof d!=="object"||!Number.isFinite(+d.days)||+d.days<0||+d.days>28||!(+d.at>0))delete a.decaySet;else a.decaySet={days:+d.days,at:+d.at}}
   if(a.recent!=null){a.recent=normRecent(a.recent);if(!a.recent)delete a.recent}
   if(a.art!=null){a.art=normArt(a.art);if(!a.art)delete a.art}
   if("artOp" in a){const n=normArtOp(a.artOp);if(n==null)delete a.artOp;else a.artOp=n}
@@ -1776,7 +1793,7 @@ function watchUrl(){
   try{const u=new URL(cfg.backendUrl);u.pathname=u.pathname.replace(/\/?$/,"/watch");u.search="";return u.href}catch(e){return""}
 }
 function watchList(){
-  return accounts.filter(a=>isLive(a)&&isRanked(a)).map(a=>{const st=decayState(a);return st?{a,st}:null}).filter(Boolean)
+  return accounts.filter(a=>isLive(a)&&isRanked(a)).map(a=>{const st=decayState(a);return st&&st.known?{a,st}:null}).filter(Boolean)
     .sort((x,y)=>(x.st.bank-(Date.now()-x.st.at)/864e5)-(y.st.bank-(Date.now()-y.st.at)/864e5)).slice(0,20)
     .map(({a,st})=>({name:a.gameName,tag:a.tagLine,region:(REGIONS[a.region]||REGIONS.EUW).opgg,puuid:validPuuid(a.puuid)?a.puuid:undefined,
       label:a.label||undefined,tier:st.tier,division:a.stats.division||null,lp:a.stats.lp??null,games:st.games,bank:Math.round(st.bank*100)/100,at:st.at}));
@@ -3484,6 +3501,20 @@ function dayAgo(t){
   return n<=0?"today":n===1?"yesterday":n+" days ago";
 }
 function isoDay(t){const d=new Date(+t),p=v=>String(v).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())}
+/* The days of decay protection, as the League client shows them (Diamond and up,
+   on the Ranked tab). From now on the estimate starts from that number. */
+function askDecayDays(a){
+  const st=decayState(a);if(!st)return;
+  const cap=DECAY_RULES[st.tier].cap;
+  ask({title:"Decay days banked",body:"The League client shows them for Diamond and up. Type in the number it gives for "+plainName(a)+" (0 to "+cap+").",
+    fields:[{label:"Days banked",type:"number"}],ok:"Save",
+    check:v=>{const n=Number(v[0]);return v[0].trim()===""||!Number.isInteger(n)||n<0||n>cap?"A whole number from 0 to "+cap:""}})
+    .then(v=>{
+      if(!v)return;
+      a.decaySet={days:Number(v[0]),at:Date.now()};
+      renderCard(a.id);renderDash();saveThen("Decay days saved");
+    });
+}
 function markPlayed(id){
   const a=accounts.find(x=>x.id===id); if(!a)return;
   openMore.delete(id);
@@ -6036,7 +6067,7 @@ function cardHTML(a,i){
       const why=`Estimated from the games seen between checks. A ranked game banks ${r.per===1?"1 day":r.per+" days"}, up to ${r.cap}; past that the account loses ${r.lp} LP a day.`;
       signals.push(dd<0?`<span class="delta d-down" title="${esc(why)}">${icon("alert")} Decaying</span>`
         :`<span class="delta d-warn" title="${esc(why)}">${icon("alert")} Decay in ${decayIn(dd)}</span>`);
-    }
+    }else if(!dead&&decayUnknown(a))signals.push(`<button type="button" class="delta d-unk" data-act="decayset" title="First seen at this rank, so the days of decay protection it has banked are not known yet. A few ranked games will tell, or type in what the client shows.">Decay days unknown</button>`);
   }
   {const st=!dead&&streakOf(a);if(st)signals.push(`<span class="delta ${st.win?"d-up":"d-down"} streak" title="The last ${st.n} ranked games were all ${st.win?"wins":"losses"}">${st.n}${st.win?"W":"L"} streak</span>`)}
   {
@@ -6243,6 +6274,7 @@ function cardMenuHTML(a){
     +`<a class="cm-link" href="${dpm}" target="_blank" rel="noreferrer" role="menuitem">${icon("external")}<span>dpm.lol</span></a>`
     +grp("Mark")
     +it("played","check","Played today",' title="Mark that you played on this account today"')
+    +(decayState(a)?it("decayset","clock","Decay days…",' title="Type in the days banked the League client shows"'):"")
     +it("flag","flag",a.flagged?"Clear the flag":"Flag for attention")
     +it("compare","compare","Compare…")
     /* Twelve actions under five headings. "Season reset…" is about the rank and
@@ -9284,6 +9316,7 @@ async function onCardClick(e){
   else if(act==="copymail")copyText(acc.email,"Email",false,true).then(ok=>{if(ok)flashCopied(btn)});
   else if(act==="copybirth")copyText(acc.birthdate,"Date of birth",false,true).then(ok=>{if(ok)flashCopied(btn)});
   else if(act==="played"){markPlayed(id)}
+  else if(act==="decayset"){openMore.delete(id);askDecayDays(acc)}
   else if(act==="compare"){openMore.delete(id);startCompare(id)}
   else if(act==="seasonreset"){
     const inRank=!!e.target.closest("#rankModal");
