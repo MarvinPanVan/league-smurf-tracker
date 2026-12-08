@@ -5984,8 +5984,14 @@ function tileHTML(a){
   // as the card says it: a levelling account is its level, not "Unranked"
   }else rank=notPlaced(a)?"Not placed yet":s.level?"Level "+s.level:"Unranked";
   const st=STATUS[a.status]||STATUS.active;
+  /* On a 126 px tile a struck-through rank or a 3 px bar at the edge was the only
+     sign an account was banned, resting or out of date, which is what you look over
+     the wall for. One word in the corner says it, the worst of them first. */
+  const cue=a.status==="banned"?["Banned","t-ban"]:a.status==="restricted"?["Restricted","t-res"]:a.status==="resting"?["Resting","t-rest"]
+    :isLive(a)&&isStale(a)?["Out of date","t-old"]:null;
   return `<div class="hx${flashId===a.id?" flash":""}" data-id="${idAttr(a.id)}"><div class="hx-in tile${isRanked(a)?"":" rw-quiet"}${a.status==="banned"?" dead":""}${checking.has(a.id)?" scanning":""}" data-id="${idAttr(a.id)}" data-act="zoom" role="button" tabindex="0" title="${esc(plainName(a)+" · "+rank+(lp?" · "+lp:""))}"${a.status&&a.status!=="active"&&a.status!=="banned"?` style="--st:${st.color}"`:""}>
     ${isRanked(a)?`<span class="c-tint" style="--tier:${col}"></span>`:""}
+    ${cue?`<span class="t-cue ${cue[1]}">${cue[0]}</span>`:""}
     <span class="t-pic"><b aria-hidden="true">${esc(initial)}</b>${icon0?`<img src="${esc(icon0)}" alt="" loading="lazy" data-ico>`:""}
       ${s&&s.level?`<em class="t-lv">${esc(s.level)}</em>`:""}
       ${isRanked(a)?`<span class="t-crest">${crest(s.tier)}</span>`:""}</span>

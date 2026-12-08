@@ -838,6 +838,14 @@
   .t-rk{font-size:calc(12px*var(--ts));font-weight:700;max-width:100%;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .t-lp{font-size:calc(12px*var(--ts));font-weight:600;color:var(--faint);font-variant-numeric:tabular-nums}
+  /* banned, restricted, resting or out of date: one word in the corner, in the colour
+     the card and the list give it */
+  .t-cue{position:absolute;left:7px;top:7px;z-index:1;padding:0 6px;border-radius:var(--r-xs);font-size:calc(12px*var(--ts));
+    font-weight:600;line-height:calc(18px*var(--ts));color:var(--muted);background:color-mix(in srgb,var(--muted) 16%,var(--panel))}
+  .t-cue.t-ban{color:#f0a0a0;background:color-mix(in srgb,#e47474 18%,var(--panel))}
+  .t-cue.t-res{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,var(--panel))}
+  .t-cue.t-rest{color:#a9bccd;background:color-mix(in srgb,#7a94ab 20%,var(--panel))}
+  .t-cue.t-old{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,var(--panel))}
   .grid.wall>.hx:hover{transform:translateY(-2px)}
   @media (max-width:520px){.grid.wall{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:9px}}
 

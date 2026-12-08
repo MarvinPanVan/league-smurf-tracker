@@ -12461,6 +12461,24 @@ test("a fallback reading says so in words, and a failed check says when, beside 
   assert.equal(appGet(win, "accounts.find(a => a.id === 'f').stats.updatedAt"), now - 3 * 3600e3, "the reading's time is untouched");
 });
 
+// On a 126 px Wall tile a struck-through rank or a 3 px bar was the only sign an account
+// was banned, resting or out of date
+test("a Wall tile says banned, restricted, resting or out of date in one word in its corner", () => {
+  const now = Date.now(), D = 864e5;
+  const acc = (id, status, ago) => ({ id, gameName: id, tagLine: "1", region: "EUW", status, history: [],
+    stats: { found: true, tier: "GOLD", division: "II", lp: 40, updatedAt: now - ago } });
+  const win = bootApp([acc("ban", "banned", 3600e3), acc("res", "restricted", 3600e3), acc("rest", "resting", 3600e3),
+    acc("old", "active", 9 * D), acc("ok", "active", 3600e3), acc("oldban", "banned", 40 * D)]);
+  runScript(win, 'ui.density = "wall"; render()');
+  const cue = id => { const t = win.document.querySelector(`.tile[data-id="${id}"] .t-cue`); return t && [t.textContent, t.className]; };
+  assert.deepEqual(cue("ban"), ["Banned", "t-cue t-ban"]);
+  assert.deepEqual(cue("res"), ["Restricted", "t-cue t-res"]);
+  assert.deepEqual(cue("rest"), ["Resting", "t-cue t-rest"]);
+  assert.deepEqual(cue("old"), ["Out of date", "t-cue t-old"]);
+  assert.equal(cue("ok"), null, "a normal account says nothing");
+  assert.deepEqual(cue("oldban"), ["Banned", "t-cue t-ban"], "banned is the one word, however old the reading");
+});
+
 // The header carried two names and a slogan badge beside the rank emblems and buttons
 test("the header has one name, the wordmark, and no slogan badge", () => {
   const win = bootApp();
