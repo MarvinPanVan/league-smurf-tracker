@@ -10499,9 +10499,10 @@ test("a fresh card says nothing about when it was read; past a day it does, with
   assert.ok(card("day").querySelector('.c-meta .c-ref[data-act="check"]'), "with its Refresh");
   assert.ok(card("old").querySelector(".upd.stale"), "amber past three, as the header counts it");
   assert.deepEqual([...card("seen").querySelector(".c-meta").children].map(e => e.className), ["src"], "a last login still says itself");
-  // a check that failed is an exception, so it shows, with a way to try again
+  // a check that failed is an exception, so it shows, with a way to try again, and the age
+  // of the reading still on the card, however fresh
   runScript(win, `accounts.find(a => a.id === "fresh").stats.note = "auto-fetch failed (rate limited)"; render()`);
-  assert.deepEqual([...card("fresh").querySelector(".c-meta").children].map(e => e.className.split(" ")[0]), ["c-ref", "c-failed"]);
+  assert.deepEqual([...card("fresh").querySelector(".c-meta").children].map(e => e.className.split(" ")[0]), ["upd", "c-ref", "c-failed"]);
 });
 
 // "Add a note" and "Honor, skins…" sat on nearly every card: twenty cards, forty prompts
@@ -12434,6 +12435,30 @@ test("Suggested game says what kind of reason it is, and won't build one on a st
   assert.equal(n.kind, "idle");
   assert.match(html, /\n  \.sg-kind\.sg-decay\{color:var\(--warn-txt\)/, "decay in amber, the other two not");
   assert.equal(appGet(w, "NEXT_KIND.decay"), "Decay risk");
+});
+
+// "Uncertain" said only in a tooltip what had happened ("Parsed without op.gg meta
+// description"), and a failed check didn't say when it failed or how old the reading
+// left on the card was.
+test("a fallback reading says so in words, and a failed check says when, beside how old the reading is", async () => {
+  const now = Date.now();
+  const win = bootApp([
+    { id: "u", gameName: "U", tagLine: "1", region: "EUW", status: "active", history: [],
+      stats: { found: true, tier: "GOLD", division: "II", lp: 40, updatedAt: now - 60e3, uncertain: true } },
+    { id: "f", gameName: "F", tagLine: "1", region: "EUW", status: "active", history: [],
+      stats: { found: true, tier: "GOLD", division: "II", lp: 40, updatedAt: now - 3 * 3600e3 } },
+  ]);
+  const card = id => win.document.querySelector(`.card[data-id="${id}"]`);
+  assert.ok([...card("u").querySelectorAll(".delta")].some(d => d.textContent === "Fallback reading"));
+  assert.doesNotMatch(card("u").textContent, /Uncertain/);
+  // a check that fails, the reading three hours old
+  runScript(win, "fetchViaProxy = async () => { throw new Error('timeout') }");
+  await win.check("f");
+  const meta = card("f").querySelector(".c-meta").textContent;
+  assert.match(meta, /Updated 3 hours ago/, "how old the reading on the card is, though under a day");
+  assert.match(meta, /Last check failed just now/, "and when the check failed");
+  assert.ok(appGet(win, "accounts.find(a => a.id === 'f').stats.failedAt") > now - 1000);
+  assert.equal(appGet(win, "accounts.find(a => a.id === 'f').stats.updatedAt"), now - 3 * 3600e3, "the reading's time is untouched");
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons

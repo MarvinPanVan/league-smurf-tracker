@@ -3354,7 +3354,8 @@ async function check(id){
     return s.found===false?"missing":true;
   }
   if(checkGen.get(id)!==gen)return null;
-  acc.stats=Object.assign({},acc.stats||{},{note:"Auto-fetch failed ("+err+"). Enter it by hand with ✎ Rank"});
+  // when it failed, apart from updatedAt, which stays the last reading that worked
+  acc.stats=Object.assign({},acc.stats||{},{note:"Auto-fetch failed ("+err+"). Enter it by hand with ✎ Rank",failedAt:Date.now()});
   if(run)run.dirty=true; else saveDB();
   renderCard(id);
   if(!run){renderDash();renderRibbon()}
@@ -6120,7 +6121,9 @@ function cardHTML(a,i){
   }
   if(signals.length)deltaChip+=signals[0];
   if(isDuplicate(a))deltaChip+='<span class="delta" title="Another card shares this Riot ID + region">Duplicate ID</span>';
-  if(isUncertain(a))deltaChip+='<span class="delta" title="Parsed without op.gg meta description">Uncertain</span>';
+  /* "Uncertain", explained in a tooltip as "Parsed without op.gg meta description":
+     the words say what happened now, and the tooltip what to do about it */
+  if(isUncertain(a))deltaChip+='<span class="delta" title="op.gg\'s page didn\'t carry its own rank summary, so the rank was read from the page\'s text. Usually right; Refresh to read it again.">Fallback reading</span>';
   const tr=!dead&&wrTrend(a), wrTr=tr&&Math.abs(tr.d)>=3
     ?` <span class="wr-tr ${tr.d>0?"d-up":"d-down"}" title="Win rate against about four checks ago">${tr.d>0?"▲":"▼"}${Math.abs(tr.d)}</span>`:"";
   const {w:wins,l:losses,total,wr}=winLoss(s);
@@ -6243,10 +6246,12 @@ function cardHTML(a,i){
            three (the header counts those). Refresh sits beside it then, and beside a
            failed check; otherwise it is in the ⋯ menu, with Check all and auto-check
            covering the rest. */
-        const old=!!(s&&s.updatedAt&&Date.now()-s.updatedAt>864e5), failed=isLive(a)&&isFailed(a);
+        /* With a check that failed, both times are said: when it failed, and how old the
+           reading on the card is ("Updated 3 days ago · Last check failed 1 hour ago") */
+        const failed=isLive(a)&&isFailed(a), old=!!(s&&s.updatedAt&&(failed||Date.now()-s.updatedAt>864e5));
         const parts=(old?`<span class="upd${stale?" stale":""}"${s&&(s.asOf||s.source)?` title="Read from ${esc([s.asOf,s.source&&s.source!=="meta"?s.source:null].filter(Boolean).join(" · "))}"`:""}>${(stale?icon("alert"):"")+"Updated "+timeAgo(s.updatedAt)}</span>`:"")
           +((old||failed)&&isLive(a)?`<button class="c-ref" data-act="check" ${isChecking?"disabled":""} title="Check this account's rank now" aria-label="Refresh rank">${isChecking?`<span class="spin">${icon("refresh")}</span>`:icon("refresh")}</button>`:"")
-          +(failed?`<span class="c-failed" title="${esc(failReason(s.note))}">${icon("alert")}Last check failed</span>`:"")
+          +(failed?`<span class="c-failed" title="${esc(failReason(s.note))}">${icon("alert")}Last check failed${Number(s.failedAt)>0?" "+esc(timeAgo(s.failedAt)):""}</span>`:"")
           +(a.lastLoginAt?`<span class="src" title="The last time you copied or looked at this account's login here">Last login ${esc(timeAgo(a.lastLoginAt))}</span>`:"");
         return parts?`<span class="c-meta">${parts}</span>`:"";
       })()}
