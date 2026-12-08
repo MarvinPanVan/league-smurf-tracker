@@ -393,6 +393,13 @@
   button.dl-i:hover{color:var(--teal-txt)}
   button.dl-i:focus-visible,.dl-open:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:2px}
   .dl-warn{color:var(--warn-txt)}
+  /* what kind of reason the suggestion is: decay costs LP (amber), a division in reach
+     is a chance (teal), an account left alone is a nudge (quiet) */
+  .sg-kind{position:absolute;top:13px;right:14px;padding:1px 7px;border-radius:var(--r-xs);font-size:calc(12px*var(--ts));font-weight:600;
+    color:var(--muted);background:color-mix(in srgb,var(--muted) 14%,transparent)}
+  .sg-kind.sg-decay{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,transparent)}
+  .sg-kind.sg-promo{color:var(--teal-txt);background:color-mix(in srgb,var(--teal) 14%,transparent)}
+  button.dl-i.dl-decay>b{color:var(--warn-txt)}
   .dl-open{all:unset;margin-left:auto;cursor:pointer;font-size:calc(12px*var(--ts));color:var(--muted)}
   .dl-open:hover{color:var(--text)}
   .bk-note .ico{color:var(--faint)}

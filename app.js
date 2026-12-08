@@ -693,13 +693,20 @@ function playNext(pool){
   const live=(pool||accounts).filter(a=>isLive(a)&&(a.status||"active")==="active"&&isChecked(a)&&a.stats.found!==false);
   const urgent=live.filter(decayRisk).sort((x,y)=>decayDays(x)-decayDays(y));
   // the reason is the tile's headline now, so it is a sentence, not a note
+  /* Each reason says which kind it is (kind, shown as a label beside the tile's name):
+     decay costs LP and comes first, in amber; a division within reach is a chance;
+     an account left alone is only a nudge. */
   if(urgent.length){const a=urgent[0],d=decayDays(a);
-    return{a,why:d<0?"Decaying now, play a ranked game":d<1?"Decays in under a day":"Decays in "+d+" day"+(d===1?"":"s")}}
+    return{a,kind:"decay",why:d<0?"Decaying now, play a ranked game":d<1?"Decays in under a day":"Decays in "+d+" day"+(d===1?"":"s")}}
   const MI=TIER_ORDER.indexOf("MASTER");
+  /* "11 LP to Gold" from a reading nine days old, or one op.gg didn't confirm, was
+     advice built on a number that may be gone: only a reading from the last week
+     that wasn't a fallback one can say an account is close. */
   const near=live.filter(a=>{const s=a.stats,lp=Number(s.lp),t=TIER_ORDER.indexOf((s.tier||"").toUpperCase());
-    return isRanked(a)&&t>=0&&t<MI&&normDivision(s.tier.toUpperCase(),s.division)&&lp>=75&&lp<100})
+    return isRanked(a)&&!isUncertain(a)&&Date.now()-(+s.updatedAt||0)<=7*864e5
+      &&t>=0&&t<MI&&normDivision(s.tier.toUpperCase(),s.division)&&lp>=75&&lp<100})
     .sort((x,y)=>y.stats.lp-x.stats.lp);
-  if(near.length){const a=near[0];return{a,why:(100-a.stats.lp)+" LP to "+nextStep(a.stats)}}
+  if(near.length){const a=near[0];return{a,kind:"promo",why:(100-a.stats.lp)+" LP to "+nextStep(a.stats)}}
   let best=null,days=-1,played=false;
   for(const a of live){
     const p=lastPlayedOf(a)||0, l=Number(a.lastLoginAt)||0, t=Math.max(p,l);
@@ -708,8 +715,10 @@ function playNext(pool){
     if(d>days){best=a;days=d;played=p>=l}
   }
   if(!best||days<7)return null;
-  return{a:best,why:played?"Not played in "+days+" days":"Login last used "+days+" days ago"};
+  return{a:best,kind:"idle",why:played?"Not played in "+days+" days":"Login last used "+days+" days ago"};
 }
+const NEXT_KIND={decay:"Decay risk",promo:"Close to promotion",idle:"Not played lately"};
+function nextKindHTML(next){return `<span class="sg-kind${next.kind==="decay"?" sg-decay":next.kind==="promo"?" sg-promo":""}">${NEXT_KIND[next.kind]}</span>`}
 // Said in words on hover and to a screen reader: unexplained, it was a mystery mark
 function flagMark(){return `<span class="flagmark" role="img" aria-label="Flagged for attention" title="Flagged for attention. Clear it in the ⋯ menu.">${icon("flag")}</span>`}
 function needsRotation(a){
@@ -4427,7 +4436,7 @@ function dashCollapsed(){
    suggestion jumps to its account, as its tile does; the rest opens the stats. */
 function dashLineHTML(next,week,decayN){
   const bits=[];
-  if(next)bits.push(`<button type="button" class="dl-i dl-next" data-next="${idAttr(next.a.id)}" title="Show this account"><b>Suggested</b> ${esc(next.why)} · ${nameOf(next.a)}</button>`);
+  if(next)bits.push(`<button type="button" class="dl-i dl-next${next.kind==="decay"?" dl-decay":""}" data-next="${idAttr(next.a.id)}" title="${NEXT_KIND[next.kind]}. Show this account"><b>Suggested</b> ${esc(next.why)} · ${nameOf(next.a)}</button>`);
   if(week&&week.moved)bits.push(`<span class="dl-i"><b>This week</b> ${week.lp>0?"+":week.lp<0?"−":"±"}${fmtN(Math.abs(week.lp))} LP</span>`);
   if(decayN>1)bits.push(`<span class="dl-i dl-warn">${decayN} at decay risk</span>`);
   if(!bits.length)return "";
@@ -4507,7 +4516,7 @@ function renderDash(){
     /* The reason leads and the account follows: "Decays in 3 days", then "Main",
        reads at a glance. Named "Play next" with the name first, the tile only made
        sense once you knew why it had picked that account. */
-    next&&`<button class="stat stat-b s-next" data-next="${idAttr(next.a.id)}" title="Show this account"><div class="k">Suggested game</div>
+    next&&`<button class="stat stat-b s-next" data-next="${idAttr(next.a.id)}" title="Show this account"><div class="k">Suggested game</div>${nextKindHTML(next)}
       <div class="v">${esc(next.why)}</div><div class="s-note">${nameOf(next.a)}</div></button>`,
     // Suggested game already names the one account at decay risk and when it decays;
     // a tile saying "1" beside it only says it again. Two or more, and it filters.

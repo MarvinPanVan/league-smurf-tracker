@@ -1380,7 +1380,9 @@ test("Suggested game names the account to play: about to decay first, then one a
   const tile = w => w.document.querySelector("#dash [data-next]");
   assert.equal(tile(sitting).dataset.next, "old", "the active account left longest; resting ones are not suggested");
   // the reason is the headline and the account the line under it
+  // the heading carries what kind of reason it is
   assert.equal(tile(sitting).querySelector(".k").textContent, "Suggested game");
+  assert.equal(tile(sitting).querySelector(".sg-kind").textContent, "Not played lately", "and a label for what kind of reason it is");
   assert.equal(tile(sitting).querySelector(".v").textContent, "Not played in 20 days");
   assert.equal(tile(sitting).querySelector(".s-note").textContent, "old");
   const urgent = acc("dia", "DIAMOND", 2, { history: [{ t: now - 25.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 10, l: 10 }, { t: now - 25 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
@@ -12408,6 +12410,28 @@ test("the stats start folded into one line: the suggestion, this week, and a way
   assert.match(html, /\n  \.dash-line\{display:flex;/);
   // a phone keeps it to one line: the suggestion alone (its header has the Stats button)
   assert.match(html, /\.dash-line>\.dl-i:not\(\.dl-next\),\.dash-line>\.dl-open\{display:none\}/);
+});
+
+// "11 LP to Gold" read as "play this one" whatever the reading behind it: nine days old,
+// or a fallback op.gg didn't confirm. And the three reasons looked alike, though decay
+// costs LP and "not played in a week" is only a nudge.
+test("Suggested game says what kind of reason it is, and won't build one on a stale or uncertain reading", () => {
+  const D = 864e5, now = Date.now();
+  const acc = (id, lp, extra, statsExtra) => Object.assign({ id, gameName: id, tagLine: "EUW", region: "EUW", status: "active", lastPlayedAt: now - D,
+    stats: Object.assign({ found: true, tier: "SILVER", division: "I", lp, wins: 10, losses: 10, updatedAt: now - 3600e3 }, statsExtra) }, extra);
+  const next = pool => { const w = bootApp(pool); return { n: appGet(w, "playNext()"), w }; };
+  let { n, w } = next([acc("close", 89)]);
+  assert.deepEqual([n.a.id, n.kind, n.why], ["close", "promo", "11 LP to Gold"]);
+  assert.equal(w.document.querySelector("#dash .s-next .sg-kind.sg-promo").textContent, "Close to promotion");
+  // the same account, read nine days ago: no longer close as far as anyone knows
+  assert.equal(next([acc("old", 89, {}, { updatedAt: now - 9 * D })]).n, null);
+  // or read from the page's text without op.gg's own summary
+  assert.equal(next([acc("unsure", 89, {}, { uncertain: true })]).n, null);
+  // left alone for a week: a nudge
+  ({ n, w } = next([acc("idle", 40, { lastPlayedAt: now - 9 * D })]));
+  assert.equal(n.kind, "idle");
+  assert.match(html, /\n  \.sg-kind\.sg-decay\{color:var\(--warn-txt\)/, "decay in amber, the other two not");
+  assert.equal(appGet(w, "NEXT_KIND.decay"), "Decay risk");
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons
