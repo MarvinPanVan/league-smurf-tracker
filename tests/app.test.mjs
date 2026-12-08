@@ -8607,7 +8607,8 @@ test("forty Riot IDs op.gg doesn't know are one warning beside the ranks, not a 
   assert.match(warn.textContent, /^40 not foundShow$/, "one amber warning, with a way to see them");
   assert.match(warn.title, /not entered yet, renamed, or mistyped/, "and what it usually means");
   warn.click();
-  assert.equal(win.document.querySelectorAll(".card").length, 40);
+  // 43 accounts start in the list (more than 30): count rows or cards
+  assert.equal(win.document.querySelectorAll("#grid .card, #grid .rw").length, 40);
   assert.match(win.document.querySelector("#ribbon .rib-warn").textContent, /Shown$/);
 });
 
@@ -12360,6 +12361,21 @@ test("the AI rank check is marked experimental, and claims no reliability it has
   assert.match(fold.textContent, /It is experimental: it can miss data or find an old page, so check a surprising rank on op\.gg\./);
   assert.doesNotMatch(pageHtml, /more reliable than the free auto-fetch/);
   assert.equal(fold.open, false, "and it stays folded away");
+});
+
+// With forty accounts a wide screen opened on forty cards, a chart each: a long page to
+// scan and a heavy one to draw. More than 30 start in the list; a layout picked is kept.
+test("more than 30 accounts start in the list, unless a layout was picked", () => {
+  const many = n => Array.from({ length: n }, (_, i) => ({ id: "a" + i, gameName: "Acc" + i, tagLine: "EUW", region: "EUW", status: "active" }));
+  assert.equal(appGet(bootApp(many(30)), "ui.density"), "cards", "thirty: cards, on a wide screen");
+  assert.equal(appGet(bootApp(many(31)), "ui.density"), "list", "thirty-one: the list");
+  const picked = bootApp(many(40), w => w.localStorage.setItem("smurf-tracker-cfg", JSON.stringify({ density: "cards" })));
+  assert.equal(appGet(picked, "ui.density"), "cards", "cards picked with the view buttons stay");
+  // archived accounts aren't on the page, so they don't count
+  const arch = many(40).map((a, i) => i < 15 ? { ...a, archived: true } : a);
+  assert.equal(appGet(bootApp(arch), "ui.density"), "cards");
+  const win = bootApp(many(31));
+  assert.ok(win.document.querySelector("#grid .rw"), "drawn as rows");
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons

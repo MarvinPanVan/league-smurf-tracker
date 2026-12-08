@@ -9562,6 +9562,7 @@ function runStartAction(){
   if(a==="add")openForm(null);
   else if(a==="checkall"){if(accounts.length)checkAll();else toast("No accounts to check yet. Add one first")}
 }
+const LIST_FROM=30;
 function startApp(){
   $("appRoot").classList.remove("hidden");
   syncLockTimer();
@@ -9569,8 +9570,11 @@ function startApp(){
   if(cfg.density==="list"||cfg.density==="cards"||cfg.density==="wall")ui.density=cfg.density;
   /* Until a layout is picked, a phone starts in the list: cards there are one or
      two accounts a screen (twenty accounts, ten screens of scrolling), rows six to
-     eleven, each with its copy buttons. A wider screen starts in cards. */
-  else if(phoneLayout())ui.density="list";
+     eleven, each with its copy buttons. A wider screen starts in cards, unless the
+     vault has more than 30 accounts: the list is the one you scan and compare in,
+     and thirty-odd cards with a chart each are a long page for a browser to draw.
+     A layout picked with the view buttons is kept either way. */
+  else if(phoneLayout()||accounts.filter(a=>!a.archived).length>LIST_FROM)ui.density="list";
   refreshCutoffs(); // fire and forget; redraws only if a floor actually arrived
   $("grid").classList.add("boot");
   render();
