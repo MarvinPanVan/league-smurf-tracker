@@ -3093,7 +3093,14 @@ function applyStats(acc,s){
     const sameRank=at&&at.tier===(s.tier||"").toUpperCase()&&at.lp===s.lp
       &&(at.division||null)===(s.division||null);
     let when=(sameRank&&at.t<=s.updatedAt)?at.t:s.updatedAt;
-    if(prev&&prev.tier===s.tier&&prev.division===s.division&&prev.lp===s.lp){
+    /* Games with no LP to show for them (two wins and two losses, or losses at 0 LP)
+       were written onto the previous point, which kept its old date: four games
+       played today sat on a point from three weeks ago, so This week, last played
+       and the decay bank all put them three weeks back. They get a point of their
+       own, dated by this check. */
+    const played=!!prev&&s.wins!=null&&s.losses!=null&&prev.w!=null&&prev.l!=null
+      &&(Number(s.wins)||0)+(Number(s.losses)||0)!==(Number(prev.w)||0)+(Number(prev.l)||0);
+    if(prev&&prev.tier===s.tier&&prev.division===s.division&&prev.lp===s.lp&&!played){
       // Only slide the stamp *earlier* when lpAt corrected a reached-date. A later
       // refresh without lpAt used to drag the point forward to "now" and undo it.
       const floor=hist.length>=2?(+hist[hist.length-2].t||0):0;
@@ -3107,6 +3114,7 @@ function applyStats(acc,s){
       // under that day without putting the new rank behind history. Advance one
       // millisecond past the previous stamp so order is preserved even when
       // updatedAt itself is also somehow earlier (manual entry mid-flight).
+      if(played&&prev.tier===s.tier&&prev.division===s.division&&prev.lp===s.lp)when=s.updatedAt;
       if(prev&&when<=(+prev.t||0))when=(+prev.t||0)+1;
       // The tier stored here is the one op.gg reported at that moment, and it is
       // never recomputed — an account that was Challenger in March stays
@@ -3138,7 +3146,9 @@ function applyStats(acc,s){
     const hist=acc.history=acc.history||[];
     const prev=hist[hist.length-1];
     let when=s.updatedAt||Date.now();
-    if(prev&&(prev.tier||"").toUpperCase()==="UNRANKED"){
+    const played=!!prev&&s.wins!=null&&s.losses!=null&&prev.w!=null&&prev.l!=null
+      &&(Number(s.wins)||0)+(Number(s.losses)||0)!==(Number(prev.w)||0)+(Number(prev.l)||0);
+    if(prev&&(prev.tier||"").toUpperCase()==="UNRANKED"&&!played){
       if(when>(+prev.t||0)||hist.length<2)prev.t=when;
       if(s.wins!=null)prev.w=Number(s.wins)||0;
       if(s.losses!=null)prev.l=Number(s.losses)||0;
@@ -5927,10 +5937,16 @@ function goalHTML(a){
    figure used to say them a second time. The pace ("+20 LP/day") is in the chart's
    tip on the newest point (paceText). */
 function lpChangeHTML(a){
-  const hist=a.history||[], dv=freshDelta(a);
-  if(!dv)return "";
-  const last=hist[hist.length-1], g=gamesSince(hist), games=g&&g.to===last.t?wlText(g.w,g.l)+" · ":"";
+  const hist=a.history||[], dv=freshDelta(a), last=hist[hist.length-1];
+  if(!last)return "";
+  const g=gamesSince(hist), games=g&&g.to===last.t?wlText(g.w,g.l)+" · ":"";
   const title="The change the last new reading found, "+fmtDate(isoDay(last.t));
+  // games that left the LP where it was are news too: "±0 LP · 2W 2L · today"
+  if(!dv){
+    if(!games||ladderLP(last)==null||Date.now()-(+last.t||0)>DELTA_FOR)return "";
+    return '<span class="delta" title="'+esc(title)+'">±0 LP</span>'
+      +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+dayAgo(last.t))}</span></span>`;
+  }
   return '<span class="delta '+(dv>0?"d-up":"d-down")+'" title="'+esc(title)+'">'+(dv>0?"▲ +":"▼ -")+fmtN(Math.abs(dv))+' LP</span>'
     +`<span class="d-cap" title="${esc(title)}"><span>${esc(games+dayAgo(last.t))}</span></span>`;
 }

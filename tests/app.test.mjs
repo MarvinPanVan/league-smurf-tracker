@@ -4265,10 +4265,14 @@ test("same LP at a new division is a new history point, and W/L updates on a ded
   assert.equal(acc.history.length, 2, "Gold IV 0 and Gold I 0 are different ranks");
   assert.equal(acc.history[1].division, "I");
 
-  win.applyStats(acc, { found: true, tier: "GOLD", division: "I", lp: 0, wins: 25, losses: 14, updatedAt: 3000 });
-  assert.equal(acc.history.length, 2, "unchanged rank still dedupes");
-  assert.equal(acc.history[1].w, 25, "W/L on the point keep up with the card");
-  assert.equal(acc.history[1].l, 14);
+  win.applyStats(acc, { found: true, tier: "GOLD", division: "I", lp: 0, wins: 20, losses: 12, updatedAt: 3000 });
+  assert.equal(acc.history.length, 2, "unchanged rank and record still dedupes");
+  // Games at an unchanged rank used to be written onto this point, under its old
+  // date. They are a reading of their own now, dated by the check that saw them.
+  win.applyStats(acc, { found: true, tier: "GOLD", division: "I", lp: 0, wins: 25, losses: 14, updatedAt: 4000 });
+  assert.equal(acc.history.length, 3, "new games at the same rank are a new point");
+  assert.deepEqual([acc.history[1].w, acc.history[1].l], [20, 12], "the earlier point keeps what it saw");
+  assert.deepEqual([acc.history[2].t, acc.history[2].w, acc.history[2].l], [4000, 25, 14], "W/L on the newest point keep up with the card");
 });
 
 test("a full history is not trimmed by a no-op refresh", () => {
@@ -12111,6 +12115,42 @@ test("champion names with an apostrophe read as written: Kai'Sa, not Kai&#x27;Sa
   const meta = win.parseChampionsMeta('<meta name="description" content="Me#EUW / Ashe - 15Win 10Lose Win rate 60%, Kai&#x27;Sa - 10Win 7Lose Win rate 59%, Nunu &amp; Willump - 3Win 1Lose Win rate 75%">');
   assert.deepEqual([...meta.map(c => c.name)], ["Ashe", "Kai'Sa", "Nunu & Willump"], "not cut to \"Sa\" and \"Willump\"");
   assert.match(win.stripMarkup("Gold&#xa0;2 &#x27;x&#x27;"), /^Gold 2 'x'$/);
+});
+
+// Games that left the LP where it was (2W 2L, or losses at 0 LP) were written onto the
+// previous point, which kept its date: four games today sat on a point from three weeks
+// ago. This week skipped them, last played said three weeks, and the decay bank was
+// refilled three weeks early, so a Diamond account that had just played read as decaying.
+test("games played with no LP change get a point of their own, dated by the check", () => {
+  const win = bootApp();
+  const D = 864e5, now = Date.now();
+  const acc = { id: "g1", gameName: "Flat", tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "DIAMOND", division: "IV", lp: 50, wins: 10, losses: 10, updatedAt: now - 30 * D },
+    history: [{ t: now - 30 * D, tier: "DIAMOND", division: "IV", lp: 50, w: 10, l: 10 }] };
+  win.applyStats(acc, { found: true, tier: "DIAMOND", division: "IV", lp: 50, wins: 12, losses: 12, updatedAt: now });
+  const h = [...acc.history].map(p => ({ ...p }));
+  assert.equal(h.length, 2, "a second point");
+  assert.deepEqual([h[0].t, h[0].w, h[0].l], [now - 30 * D, 10, 10], "the old point keeps what it saw");
+  assert.deepEqual([h[1].t, h[1].w, h[1].l, h[1].lp], [now, 12, 12, 50], "the games are dated today");
+  assert.ok(win.lastPlayedOf(acc) >= now - 1000, "played today, not a month ago");
+  const wk = win.weekRecap([acc], now);
+  assert.equal(wk && wk.games, 4, "This week counts the four games");
+  assert.ok(win.decayDays(acc) > 7, "four games today fill the Diamond bank: no decay warning");
+  // a check that finds nothing new adds nothing
+  win.applyStats(acc, { found: true, tier: "DIAMOND", division: "IV", lp: 50, wins: 12, losses: 12, updatedAt: now + 1000 });
+  assert.equal(acc.history.length, 2, "the same reading again is not a new point");
+  // the card says it: no LP moved, games did
+  const el = win.document.createElement("div");
+  el.innerHTML = win.lpChangeHTML(acc);
+  assert.match(el.textContent, /±0 LP/);
+  assert.match(el.textContent, /2W 2L · today/);
+  // placements raise W/L while the account stays Unranked
+  const un = { id: "g2", gameName: "New", tagLine: "EUW", region: "EUW", status: "active",
+    stats: { found: true, tier: "UNRANKED", division: null, lp: null, wins: 0, losses: 0, level: 31, updatedAt: now - 20 * D },
+    history: [{ t: now - 20 * D, tier: "UNRANKED", division: null, lp: null, w: 0, l: 0 }] };
+  win.applyStats(un, { found: true, tier: "UNRANKED", division: null, lp: null, wins: 3, losses: 1, level: 31, updatedAt: now });
+  assert.equal(un.history.length, 2, "placement games get their own point too");
+  assert.ok(win.lastPlayedOf(un) >= now - 1000);
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons
