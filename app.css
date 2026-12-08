@@ -255,8 +255,9 @@
   .rib-i.on{background:color-mix(in srgb,var(--gold) 12%,transparent);border-color:color-mix(in srgb,var(--gold) 45%,transparent)}
   .rib-crest{width:22px;height:22px;flex-shrink:0}
   .rib-t b{font-weight:600}
-  /* while one is the filter, the others step back */
-  .rib-row:has(.rib-i.on) .rib-i:not(.on){opacity:.55}
+  /* while one is the filter, the others step back, still readable: at .55 the grey
+     labels were 2.9:1 against the page, at .8 they keep 4.5:1 */
+  .rib-row:has(.rib-i.on) .rib-i:not(.on){opacity:.8}
   .rib-row:has(.rib-i.on) .rib-i:not(.on):hover{opacity:1}
   /* wraps: with four states at once ("1 unranked · 1 never checked · 1 banned ·
      2 need a refresh") one unbroken line was 403px, and a phone's page grew to fit it */
@@ -383,6 +384,25 @@
   .banner.show{display:block}
   .banner button{margin-left:10px;vertical-align:baseline}
   .bk-note{display:flex;align-items:center;gap:8px;margin:-4px 0 16px;font-size:calc(12px*var(--ts));color:var(--muted)}
+  /* The stats folded away: one quiet line above the toolbar, so the accounts start
+     near the top. The suggestion is a link to its account; All stats opens the rest. */
+  .dash-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px 22px;margin:0 0 16px;padding:9px 16px;border:1px solid var(--line);
+    border-radius:var(--r-md);background:var(--panel);font-size:calc(13px*var(--ts));color:var(--text)}
+  .dl-i{display:inline-flex;align-items:baseline;gap:7px;min-width:0}
+  .dl-i b{font-weight:500;color:var(--muted)}
+  button.dl-i{all:unset;display:inline-flex;align-items:baseline;gap:7px;min-width:0;cursor:pointer;color:var(--text)}
+  button.dl-i:hover{color:var(--teal-txt)}
+  button.dl-i:focus-visible,.dl-open:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:2px}
+  .dl-warn{color:var(--warn-txt)}
+  /* what kind of reason the suggestion is: decay costs LP (amber), a division in reach
+     is a chance (teal), an account left alone is a nudge (quiet) */
+  .sg-kind{position:absolute;top:13px;right:14px;padding:1px 7px;border-radius:var(--r-xs);font-size:calc(12px*var(--ts));font-weight:600;
+    color:var(--muted);background:color-mix(in srgb,var(--muted) 14%,transparent)}
+  .sg-kind.sg-decay{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,transparent)}
+  .sg-kind.sg-promo{color:var(--teal-txt);background:color-mix(in srgb,var(--teal) 14%,transparent)}
+  button.dl-i.dl-decay>b{color:var(--warn-txt)}
+  .dl-open{all:unset;margin-left:auto;cursor:pointer;font-size:calc(12px*var(--ts));color:var(--muted)}
+  .dl-open:hover{color:var(--text)}
   .bk-note .ico{color:var(--faint)}
   .bk-note button{padding:3px 9px;font-size:calc(12px*var(--ts));font-weight:600;color:var(--gold-txt);background:none;
     border-color:color-mix(in srgb,var(--gold) 30%,transparent);box-shadow:none}
@@ -819,6 +839,14 @@
   .t-rk{font-size:calc(12px*var(--ts));font-weight:700;max-width:100%;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .t-lp{font-size:calc(12px*var(--ts));font-weight:600;color:var(--faint);font-variant-numeric:tabular-nums}
+  /* banned, restricted, resting or out of date: one word in the corner, in the colour
+     the card and the list give it */
+  .t-cue{position:absolute;left:7px;top:7px;z-index:1;padding:0 6px;border-radius:var(--r-xs);font-size:calc(12px*var(--ts));
+    font-weight:600;line-height:calc(18px*var(--ts));color:var(--muted);background:color-mix(in srgb,var(--muted) 16%,var(--panel))}
+  .t-cue.t-ban{color:#f0a0a0;background:color-mix(in srgb,#e47474 18%,var(--panel))}
+  .t-cue.t-res{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,var(--panel))}
+  .t-cue.t-rest{color:#a9bccd;background:color-mix(in srgb,#7a94ab 20%,var(--panel))}
+  .t-cue.t-old{color:var(--warn-txt);background:color-mix(in srgb,var(--warn) 15%,var(--panel))}
   .grid.wall>.hx:hover{transform:translateY(-2px)}
   @media (max-width:520px){.grid.wall{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:9px}}
 
@@ -1150,7 +1178,9 @@
   .c-ref:hover:not(:disabled){background:#ffffff0d;border-color:var(--line)}
   .c-ref:disabled{opacity:.7;cursor:default}
   .rid:hover,.star:hover,.eye-btn:hover{background:none;border-color:transparent}
-  .star{font-size:calc(18px*var(--ts));color:var(--line2);line-height:1;display:inline-flex;transition:color .15s ease,transform .15s ease}
+  /* the outline of a star not yet set is a control, so 3:1 against the card: --line2
+     was 2.8:1 */
+  .star{font-size:calc(18px*var(--ts));color:#6a7683;line-height:1;display:inline-flex;transition:color .15s ease,transform .15s ease}
   .star:hover{color:var(--star);transform:scale(1.12)}
   .star svg{fill:none;stroke:currentColor;stroke-width:1.7}
   .star.on{color:var(--star)}
@@ -2821,6 +2851,11 @@
   @media (hover:none) and (min-width:561px){.tools>input[type=search]{flex:1 1 100%}}
   @media (max-width:560px), (max-height:500px) and (orientation:landscape){
     .tools{display:flex;flex-wrap:wrap}
+    /* the folded stats on a phone: the suggestion alone, on one line; the header's
+       Stats button opens the rest */
+    .dash-line{flex-wrap:nowrap;padding:8px 12px;margin-bottom:12px}
+    .dash-line>.dl-i:not(.dl-next),.dash-line>.dl-open{display:none}
+    .dash-line>.dl-next{display:block;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     /* search and Filters share the first row (search takes all but Filters' width,
        so the rest always starts a row of its own), the rest two to a row under it */
     .tools>input[type=search]{flex:1 1 calc(100% - 128px);width:auto;min-width:0}

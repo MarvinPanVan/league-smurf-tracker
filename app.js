@@ -110,8 +110,14 @@ const STATUS={active:{label:"Active",short:"Active",color:"#3ddc84"},resting:{la
 
 // ---------- state ----------
 let accounts=[];
-const APP_VERSION="2.31.0";
+const APP_VERSION="2.32.0";
 const APP_CHANGELOG=[
+  {v:"2.32.0",items:[
+    "Your accounts come first: the stats start folded into one line with the suggested game and this week, and a vault of more than 30 accounts starts in the list",
+    "Suggested game says what kind of reason it is, and Average climb is the average of each account's climb, a number you can check from the cards",
+    "A fallback reading says so, a failed check says when it failed, and Wall tiles say banned, resting or out of date in one word",
+    "Faint text, star outlines and stepped-back filters are easier to read",
+  ]},
   {v:"2.31.0",items:[
     "A new password is saved only under a master password, asked for when you save it; Back up makes an encrypted file whenever the vault holds logins",
     "This week, LP changes and decay only say what the readings show: games are dated when they were seen, a change across a long gap says \"since 20 Nov\", and decay says \"unknown\" until it is known",
@@ -693,13 +699,20 @@ function playNext(pool){
   const live=(pool||accounts).filter(a=>isLive(a)&&(a.status||"active")==="active"&&isChecked(a)&&a.stats.found!==false);
   const urgent=live.filter(decayRisk).sort((x,y)=>decayDays(x)-decayDays(y));
   // the reason is the tile's headline now, so it is a sentence, not a note
+  /* Each reason says which kind it is (kind, shown as a label beside the tile's name):
+     decay costs LP and comes first, in amber; a division within reach is a chance;
+     an account left alone is only a nudge. */
   if(urgent.length){const a=urgent[0],d=decayDays(a);
-    return{a,why:d<0?"Decaying now, play a ranked game":d<1?"Decays in under a day":"Decays in "+d+" day"+(d===1?"":"s")}}
+    return{a,kind:"decay",why:d<0?"Decaying now, play a ranked game":d<1?"Decays in under a day":"Decays in "+d+" day"+(d===1?"":"s")}}
   const MI=TIER_ORDER.indexOf("MASTER");
+  /* "11 LP to Gold" from a reading nine days old, or one op.gg didn't confirm, was
+     advice built on a number that may be gone: only a reading from the last week
+     that wasn't a fallback one can say an account is close. */
   const near=live.filter(a=>{const s=a.stats,lp=Number(s.lp),t=TIER_ORDER.indexOf((s.tier||"").toUpperCase());
-    return isRanked(a)&&t>=0&&t<MI&&normDivision(s.tier.toUpperCase(),s.division)&&lp>=75&&lp<100})
+    return isRanked(a)&&!isUncertain(a)&&Date.now()-(+s.updatedAt||0)<=7*864e5
+      &&t>=0&&t<MI&&normDivision(s.tier.toUpperCase(),s.division)&&lp>=75&&lp<100})
     .sort((x,y)=>y.stats.lp-x.stats.lp);
-  if(near.length){const a=near[0];return{a,why:(100-a.stats.lp)+" LP to "+nextStep(a.stats)}}
+  if(near.length){const a=near[0];return{a,kind:"promo",why:(100-a.stats.lp)+" LP to "+nextStep(a.stats)}}
   let best=null,days=-1,played=false;
   for(const a of live){
     const p=lastPlayedOf(a)||0, l=Number(a.lastLoginAt)||0, t=Math.max(p,l);
@@ -708,8 +721,10 @@ function playNext(pool){
     if(d>days){best=a;days=d;played=p>=l}
   }
   if(!best||days<7)return null;
-  return{a:best,why:played?"Not played in "+days+" days":"Login last used "+days+" days ago"};
+  return{a:best,kind:"idle",why:played?"Not played in "+days+" days":"Login last used "+days+" days ago"};
 }
+const NEXT_KIND={decay:"Decay risk",promo:"Close to promotion",idle:"Not played lately"};
+function nextKindHTML(next){return `<span class="sg-kind${next.kind==="decay"?" sg-decay":next.kind==="promo"?" sg-promo":""}">${NEXT_KIND[next.kind]}</span>`}
 // Said in words on hover and to a screen reader: unexplained, it was a mystery mark
 function flagMark(){return `<span class="flagmark" role="img" aria-label="Flagged for attention" title="Flagged for attention. Clear it in the ⋯ menu.">${icon("flag")}</span>`}
 function needsRotation(a){
@@ -3345,7 +3360,8 @@ async function check(id){
     return s.found===false?"missing":true;
   }
   if(checkGen.get(id)!==gen)return null;
-  acc.stats=Object.assign({},acc.stats||{},{note:"Auto-fetch failed ("+err+"). Enter it by hand with ✎ Rank"});
+  // when it failed, apart from updatedAt, which stays the last reading that worked
+  acc.stats=Object.assign({},acc.stats||{},{note:"Auto-fetch failed ("+err+"). Enter it by hand with ✎ Rank",failedAt:Date.now()});
   if(run)run.dirty=true; else saveDB();
   renderCard(id);
   if(!run){renderDash();renderRibbon()}
@@ -3512,6 +3528,8 @@ function dayAgo(t){
   const n=Math.round((day(Date.now())-day(t))/864e5);
   return n<=0?"today":n===1?"yesterday":n+" days ago";
 }
+// "20 Nov": the day and month, for a date in the last few weeks
+function dayMonth(t){return fmtDate(isoDay(t)).replace(/ \d{4}$/,"")}
 function isoDay(t){const d=new Date(+t),p=v=>String(v).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())}
 /* The days of decay protection, as the League client shows them (Diamond and up,
    on the Ranked tab). From now on the estimate starts from that number. */
@@ -3593,7 +3611,7 @@ async function newSeasonAll(){
    what it left out. */
 function weekRecap(pool,now=Date.now()){
   const from=now-7*86400000, near=from-2*86400000;
-  let lp=0,games=0,moved=0,best=null;const left=[];
+  let lp=0,games=0,moved=0,best=null;const left=[],part=[];
   for(const a of pool||[]){
     const pts=(a.history||[]).filter(h=>+h.t&&+h.t<=now&&ladderLP(h)!=null).sort((x,y)=>x.t-y.t);
     if(!pts.length)continue;
@@ -3604,19 +3622,22 @@ function weekRecap(pool,now=Date.now()){
       if(pts[i].t<=from){start=pts[i];si=i}
       else if(i&&seasonBreak(pts[i-1],pts[i])){start=pts[i];si=i}
     }
+    // left: nothing of it counted; part: counted from its first reading in the week
+    let cut=null;
     if(start.t<near){
       const first=pts[si+1];
       if(first&&!seasonBreak(start,first)&&(ladderLP(first)!==ladderLP(start)||(first.w!=null&&start.w!=null&&first.w+first.l!==start.w+start.l)))
-        left.push({a,since:start.t});
+        cut={a,since:start.t,from:first.t};
       start=first;
     }
-    if(!start||start===last)continue;
+    if(!start||start===last){if(cut)left.push(cut);continue}
+    if(cut)part.push(cut);
     const d=ladderLP(last)-ladderLP(start);
     lp+=d;moved++;
     if(last.w!=null&&last.l!=null&&start.w!=null&&start.l!=null)games+=Math.max(0,(last.w+last.l)-(start.w+start.l));
     if(d>0&&(!best||d>best.d))best={a,d:Math.round(d)};
   }
-  return moved||left.length?{lp:Math.round(lp),games,moved,best,left}:null;
+  return moved||left.length?{lp:Math.round(lp),games,moved,best,left,part}:null;
 }
 function poolLpTrend(pool){
   // Average absolute ladder position across the counted pool (same scale as the
@@ -3645,28 +3666,29 @@ function poolLpTrend(pool){
   for(const days of series.values())for(const p of days)allT.add(p.t);
   const timeline=[...allT].sort((a,b)=>a-b);
   if(timeline.length<2)return null;
-  // Chained, not a plain average of whoever has a point that day: an account first
-  // checked mid-window used to drag the line by its distance from the rest, so
-  // adding a Silver account to a Diamond vault read as the group falling 300 LP.
-  // Each day moves the line by the average change of the accounts already
-  // counted; one that is new that day joins from there, moving nothing.
-  const last=new Map();
+  /* Each day: the average of each counted account's climb since its own first
+     check, which anyone can work out from the cards. Averaging where the accounts
+     stood (rather than how far each moved) made adding a Silver account to a
+     Diamond vault read as the group falling 300 LP. It was then a chained index,
+     which kept the shape but not a number you could check: one account +100 and
+     one added later at +0 still read "+100 per account". It reads +50 now. Every
+     day is divided by all the accounts counted by the end, so one that joins adds
+     nothing rather than halving the line: divided by those seen so far, it spiked
+     on the first account's climb and read as a fall each time another joined. */
+  const last=new Map(), first=new Map();
   const days=[];
-  let level=0;
   for(const t of timeline){
-    let moved=0; const before=last.size;
     for(const key of keys){
       const hist=series.get(key);
       while(hist.length&&hist[0].t<=t){
         const v=hist[0].v;hist.shift();
-        if(last.has(key))moved+=v-last.get(key);
+        if(!first.has(key))first.set(key,v);
         last.set(key,v);
       }
     }
     if(last.size<1)continue;
-    if(!days.length){let sum=0;for(const v of last.values())sum+=v;level=sum/last.size}
-    else if(before)level+=moved/before;
-    days.push({t,avg:level,n:last.size});
+    let sum=0;for(const[k,v]of last)sum+=v-first.get(k);
+    days.push({t,avg:sum/keys.length,n:keys.length});
   }
   if(days.length<2)return null;
   const pts=days.map(d=>d.avg);
@@ -3688,14 +3710,14 @@ function poolLpTrend(pool){
   const from=fmtDay(days[0].t), to=fmtDay(days[days.length-1].t);
   const dots=coords.map((c,i)=>{
     const ch=Math.round(c.v-pts[0]);
-    const label=fmtDay(c.d.t)+"\n"+(ch>0?"+":ch<0?"−":"±")+fmtN(Math.abs(ch))+" LP since "+fmtDay(days[0].t)+"\n"+c.d.n+" counted account"+(c.d.n===1?"":"s");
+    const label=fmtDay(c.d.t)+"\n"+(ch>0?"+":ch<0?"−":"±")+fmtN(Math.abs(ch))+" LP average climb\n"+c.d.n+" counted account"+(c.d.n===1?"":"s");
     return `<circle class="pool-hit" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="8" data-spark-tip="${esc(label)}"></circle>`
       +(i===coords.length-1?`<circle class="pool-dot" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.6"></circle>`:"");
   }).join("");
   const svg=`<svg class="pool-spark" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="Average climb of counted accounts from ${esc(from)} to ${esc(to)}"><polyline fill="none" stroke="var(--teal)" stroke-width="1.5" points="${poly}"/>${dots}</svg>`;
   // signed the way This week beside it is, "+312": it alone had an arrow, "↑ +312"
   const headline=(delta>0?"+":delta<0?"−":"")+fmtN(Math.abs(delta));
-  const note=from+" → "+to+" · the average climb of counted accounts; one added later counts from its first check";
+  const note=from+" → "+to+" · each counted account's climb since its first check, added up and divided by "+days[days.length-1].n;
   // what fits under a tile: the window; the rest of the sentence is the tile's title
   const window_=from+" → "+to;
   return {svg, note, tip:note, headline, delta, span:window_};
@@ -4411,8 +4433,10 @@ function fitRibbon(){
 if("ResizeObserver"in window){const ro=new ResizeObserver(()=>fitRibbon());ro.observe(document.querySelector(".top"));ro.observe(document.querySelector(".top .bar"))}
 else addEventListener("resize",()=>fitRibbon());
 /* Collapsed until asked for on a phone: there the stats were the whole first
-   screen, ahead of every account. A choice made with the toggle is kept on any
-   screen; until then a phone starts closed and a wider screen open. */
+   screen, ahead of every account. On a desktop they put the first account almost
+   600 px down at 1360 by 936, so they start closed there too, as one line with the
+   Suggested game and This week (see dashLineHTML). A choice made with the toggle is
+   kept on any screen. */
 /* A phone held sideways is 844 by 390: wide enough to be laid out as a desktop,
    with the header, the stats and the toolbar's two rows of filters all open, and
    the first card more than two screens down. A screen that short is a phone,
@@ -4421,7 +4445,17 @@ const PHONE_MQ="(max-width:560px), (max-height:500px) and (orientation:landscape
 function phoneLayout(){return !!(window.matchMedia&&matchMedia(PHONE_MQ).matches)}
 function dashCollapsed(){
   if(typeof cfg.dashCollapsed==="boolean")return cfg.dashCollapsed;
-  return phoneLayout();
+  return true;
+}
+/* The stats folded away: one line with what they say that you'd act on. The
+   suggestion jumps to its account, as its tile does; the rest opens the stats. */
+function dashLineHTML(next,week,decayN){
+  const bits=[];
+  if(next)bits.push(`<button type="button" class="dl-i dl-next${next.kind==="decay"?" dl-decay":""}" data-next="${idAttr(next.a.id)}" title="${NEXT_KIND[next.kind]}. Show this account"><b>Suggested</b> ${esc(next.why)} · ${nameOf(next.a)}</button>`);
+  if(week&&week.moved)bits.push(`<span class="dl-i"><b>This week</b> ${week.lp>0?"+":week.lp<0?"−":"±"}${fmtN(Math.abs(week.lp))} LP</span>`);
+  if(decayN>1)bits.push(`<span class="dl-i dl-warn">${decayN} at decay risk</span>`);
+  if(!bits.length)return "";
+  return `<div class="dash-line">${bits.join("")}<button type="button" class="dl-open" data-dash-open>All stats</button></div>`;
 }
 function syncDashToggle(){
   const b=$("bDashToggle");
@@ -4452,9 +4486,9 @@ function renderDash(){
   const filterHint=[ui.region&&ui.region,ui.status&&ui.status,ui.tag&&("#"+ui.tag),ui.favOnly&&"★"].filter(Boolean).join(" · ");
   syncDashToggle();
   if(!allActive.length){hideSparkTip();el.innerHTML="";return}
-  if(dashCollapsed()){hideSparkTip();el.innerHTML="";return}
   const ranked=countPool.filter(a=>isLive(a)&&a.stats&&a.stats.found!==false&&a.stats.tier&&a.stats.tier.toUpperCase()!=="UNRANKED");
   const pool=ranked.filter(inCombined);
+  if(dashCollapsed()){hideSparkTip();setHTML(el,dashLineHTML(playNext(countPool),weekRecap(pool),countPool.filter(decayRisk).length));return}
   /* "Counting: all ranked accounts ▾ / 3 of 3 ranked" headed the panel, a control
      nobody could make sense of, on every vault, including the many where it could
      not change a thing. It is a footnote now that reads as one ("Figures from all
@@ -4497,7 +4531,7 @@ function renderDash(){
     /* The reason leads and the account follows: "Decays in 3 days", then "Main",
        reads at a glance. Named "Play next" with the name first, the tile only made
        sense once you knew why it had picked that account. */
-    next&&`<button class="stat stat-b s-next" data-next="${idAttr(next.a.id)}" title="Show this account"><div class="k">Suggested game</div>
+    next&&`<button class="stat stat-b s-next" data-next="${idAttr(next.a.id)}" title="Show this account"><div class="k">Suggested game</div>${nextKindHTML(next)}
       <div class="v">${esc(next.why)}</div><div class="s-note">${nameOf(next.a)}</div></button>`,
     // Suggested game already names the one account at decay risk and when it decays;
     // a tile saying "1" beside it only says it again. Two or more, and it filters.
@@ -4512,9 +4546,12 @@ function renderDash(){
       const note=(week.moved?"total of "+week.moved+" account"+(week.moved===1?"":"s")
         +(week.games?" · "+week.games+" game"+(week.games===1?"":"s"):"")
         +(week.best?" · best "+nameOf(week.best.a)+" +"+week.best.d:""):"")
-        // its change since an older reading can't be put inside the week
+        // a change since an older reading can't be put inside the week: an account with
+        // nothing after it is left out, one with readings this week counts from the first
+        +(week.part.length?" · "+(week.part.length===1?nameOf(week.part[0].a)+" counted from "+dayMonth(week.part[0].from)
+          :week.part.length+" accounts counted from their first reading this week"):"")
         +(week.left.length?(week.moved?" · ":"")+"leaves out "+(week.left.length===1
-          ?nameOf(week.left[0].a)+": no reading between "+fmtDate(isoDay(week.left[0].since))+" and this week"
+          ?nameOf(week.left[0].a)+": no reading between "+dayMonth(week.left[0].since)+" and this week"
           :week.left.length+" accounts with no reading near the week's start"):"");
       const inner=`<div class="k">This week</div><div class="v">${week.lp>0?"+":week.lp<0?"−":""}${fmtN(Math.abs(week.lp))} <small>LP</small></div><div class="s-note">${note}</div>`;
       return week.best?`<button class="stat stat-b" id="weekStat" data-next="${idAttr(week.best.a.id)}" title="The last seven days across the counted accounts. Click to see the best climber">${inner}</button>`
@@ -5956,8 +5993,14 @@ function tileHTML(a){
   // as the card says it: a levelling account is its level, not "Unranked"
   }else rank=notPlaced(a)?"Not placed yet":s.level?"Level "+s.level:"Unranked";
   const st=STATUS[a.status]||STATUS.active;
+  /* On a 126 px tile a struck-through rank or a 3 px bar at the edge was the only
+     sign an account was banned, resting or out of date, which is what you look over
+     the wall for. One word in the corner says it, the worst of them first. */
+  const cue=a.status==="banned"?["Banned","t-ban"]:a.status==="restricted"?["Restricted","t-res"]:a.status==="resting"?["Resting","t-rest"]
+    :isLive(a)&&isStale(a)?["Out of date","t-old"]:null;
   return `<div class="hx${flashId===a.id?" flash":""}" data-id="${idAttr(a.id)}"><div class="hx-in tile${isRanked(a)?"":" rw-quiet"}${a.status==="banned"?" dead":""}${checking.has(a.id)?" scanning":""}" data-id="${idAttr(a.id)}" data-act="zoom" role="button" tabindex="0" title="${esc(plainName(a)+" · "+rank+(lp?" · "+lp:""))}"${a.status&&a.status!=="active"&&a.status!=="banned"?` style="--st:${st.color}"`:""}>
     ${isRanked(a)?`<span class="c-tint" style="--tier:${col}"></span>`:""}
+    ${cue?`<span class="t-cue ${cue[1]}">${cue[0]}</span>`:""}
     <span class="t-pic"><b aria-hidden="true">${esc(initial)}</b>${icon0?`<img src="${esc(icon0)}" alt="" loading="lazy" data-ico>`:""}
       ${s&&s.level?`<em class="t-lv">${esc(s.level)}</em>`:""}
       ${isRanked(a)?`<span class="t-crest">${crest(s.tier)}</span>`:""}</span>
@@ -6021,7 +6064,7 @@ function lpChangeHTML(a){
   /* "+60 LP · today" after eighteen days without a reading said it all happened
      today. With the reading before more than two days back, it says the span. */
   const before=hist[hist.length-2];
-  const when=before&&(+last.t||0)-(+before.t||0)>2*864e5?"since "+fmtDate(isoDay(before.t)).replace(/ \d{4}$/,""):dayAgo(last.t);
+  const when=before&&(+last.t||0)-(+before.t||0)>2*864e5?"since "+dayMonth(before.t):dayAgo(last.t);
   // games that left the LP where it was are news too: "±0 LP · 2W 2L · today"
   if(!dv){
     if(!games||ladderLP(last)==null||Date.now()-(+last.t||0)>DELTA_FOR)return "";
@@ -6093,7 +6136,9 @@ function cardHTML(a,i){
   }
   if(signals.length)deltaChip+=signals[0];
   if(isDuplicate(a))deltaChip+='<span class="delta" title="Another card shares this Riot ID + region">Duplicate ID</span>';
-  if(isUncertain(a))deltaChip+='<span class="delta" title="Parsed without op.gg meta description">Uncertain</span>';
+  /* "Uncertain", explained in a tooltip as "Parsed without op.gg meta description":
+     the words say what happened now, and the tooltip what to do about it */
+  if(isUncertain(a))deltaChip+='<span class="delta" title="op.gg\'s page didn\'t carry its own rank summary, so the rank was read from the page\'s text. Usually right; Refresh to read it again.">Fallback reading</span>';
   const tr=!dead&&wrTrend(a), wrTr=tr&&Math.abs(tr.d)>=3
     ?` <span class="wr-tr ${tr.d>0?"d-up":"d-down"}" title="Win rate against about four checks ago">${tr.d>0?"▲":"▼"}${Math.abs(tr.d)}</span>`:"";
   const {w:wins,l:losses,total,wr}=winLoss(s);
@@ -6216,10 +6261,12 @@ function cardHTML(a,i){
            three (the header counts those). Refresh sits beside it then, and beside a
            failed check; otherwise it is in the ⋯ menu, with Check all and auto-check
            covering the rest. */
-        const old=!!(s&&s.updatedAt&&Date.now()-s.updatedAt>864e5), failed=isLive(a)&&isFailed(a);
+        /* With a check that failed, both times are said: when it failed, and how old the
+           reading on the card is ("Updated 3 days ago · Last check failed 1 hour ago") */
+        const failed=isLive(a)&&isFailed(a), old=!!(s&&s.updatedAt&&(failed||Date.now()-s.updatedAt>864e5));
         const parts=(old?`<span class="upd${stale?" stale":""}"${s&&(s.asOf||s.source)?` title="Read from ${esc([s.asOf,s.source&&s.source!=="meta"?s.source:null].filter(Boolean).join(" · "))}"`:""}>${(stale?icon("alert"):"")+"Updated "+timeAgo(s.updatedAt)}</span>`:"")
           +((old||failed)&&isLive(a)?`<button class="c-ref" data-act="check" ${isChecking?"disabled":""} title="Check this account's rank now" aria-label="Refresh rank">${isChecking?`<span class="spin">${icon("refresh")}</span>`:icon("refresh")}</button>`:"")
-          +(failed?`<span class="c-failed" title="${esc(failReason(s.note))}">${icon("alert")}Last check failed</span>`:"")
+          +(failed?`<span class="c-failed" title="${esc(failReason(s.note))}">${icon("alert")}Last check failed${Number(s.failedAt)>0?" "+esc(timeAgo(s.failedAt)):""}</span>`:"")
           +(a.lastLoginAt?`<span class="src" title="The last time you copied or looked at this account's login here">Last login ${esc(timeAgo(a.lastLoginAt))}</span>`:"");
         return parts?`<span class="c-meta">${parts}</span>`:"";
       })()}
@@ -9045,6 +9092,7 @@ $("ribbon").addEventListener("click",e=>{
   setTierFilter(seg.dataset.tier);
 });
 $("dash").addEventListener("click",e=>{
+  if(e.target.closest("[data-dash-open]")){$("bDashToggle").click();return}
   const flag=e.target.closest("[data-flag]");
   if(flag){setChoreFlag(flag.dataset.flag);return}
   const next=e.target.closest("[data-next]");
@@ -9562,6 +9610,7 @@ function runStartAction(){
   if(a==="add")openForm(null);
   else if(a==="checkall"){if(accounts.length)checkAll();else toast("No accounts to check yet. Add one first")}
 }
+const LIST_FROM=30;
 function startApp(){
   $("appRoot").classList.remove("hidden");
   syncLockTimer();
@@ -9569,8 +9618,11 @@ function startApp(){
   if(cfg.density==="list"||cfg.density==="cards"||cfg.density==="wall")ui.density=cfg.density;
   /* Until a layout is picked, a phone starts in the list: cards there are one or
      two accounts a screen (twenty accounts, ten screens of scrolling), rows six to
-     eleven, each with its copy buttons. A wider screen starts in cards. */
-  else if(phoneLayout())ui.density="list";
+     eleven, each with its copy buttons. A wider screen starts in cards, unless the
+     vault has more than 30 accounts: the list is the one you scan and compare in,
+     and thirty-odd cards with a chart each are a long page for a browser to draw.
+     A layout picked with the view buttons is kept either way. */
+  else if(phoneLayout()||accounts.filter(a=>!a.archived).length>LIST_FROM)ui.density="list";
   refreshCutoffs(); // fire and forget; redraws only if a floor actually arrived
   $("grid").classList.add("boot");
   render();

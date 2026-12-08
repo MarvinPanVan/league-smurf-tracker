@@ -69,6 +69,9 @@ function bootApp(seed, tweak, url = "https://example.com/index.html") {
   window.URL.createObjectURL = () => "blob:test";
   window.URL.revokeObjectURL = () => {};
   if (seed) window.localStorage.setItem("smurf-tracker", JSON.stringify(seed));
+  // Since 2.32 the stats start folded into one line. Most tests read the open panel,
+  // as anyone who has opened it once sees it; a test of the default clears this.
+  window.localStorage.setItem("smurf-tracker-cfg", JSON.stringify({ dashCollapsed: false }));
   if (tweak) tweak(window);
   runScript(window, appScript); // runs the app's boot() at the end, exactly like a real page load
   // every "are you sure" is the app's own window now (ask): answered yes, as the
@@ -1377,7 +1380,9 @@ test("Suggested game names the account to play: about to decay first, then one a
   const tile = w => w.document.querySelector("#dash [data-next]");
   assert.equal(tile(sitting).dataset.next, "old", "the active account left longest; resting ones are not suggested");
   // the reason is the headline and the account the line under it
+  // the heading carries what kind of reason it is
   assert.equal(tile(sitting).querySelector(".k").textContent, "Suggested game");
+  assert.equal(tile(sitting).querySelector(".sg-kind").textContent, "Not played lately", "and a label for what kind of reason it is");
   assert.equal(tile(sitting).querySelector(".v").textContent, "Not played in 20 days");
   assert.equal(tile(sitting).querySelector(".s-note").textContent, "old");
   const urgent = acc("dia", "DIAMOND", 2, { history: [{ t: now - 25.01 * D, tier: "PLATINUM", division: "I", lp: 99, w: 10, l: 10 }, { t: now - 25 * D, tier: "DIAMOND", division: "II", lp: 20, w: 10, l: 10 }] });
@@ -7898,7 +7903,7 @@ test("dash shows Group climb with a working spark tip target", () => {
   const trend = win.poolLpTrend([{ id: "a", history: hist }]);
   assert.ok(trend && trend.svg && trend.headline);
   assert.match(trend.svg, /data-spark-tip=/);
-  assert.match(trend.note, /Iron→Challenger|counted accounts/);
+  assert.match(trend.note, /each counted account's climb since its first check, added up and divided by 1$/);
   assert.ok(win.document.querySelector(".pool-spark [data-spark-tip]"));
   // Custom tip is created on first hover binding after render
   assert.equal(typeof win.bindSparkTip, "function");
@@ -7919,13 +7924,22 @@ test("Group climb: an account added later joins the line instead of dragging it"
     { t: 12 * day, tier: "SILVER", division: "II", lp: 10 },
     { t: 14 * day, tier: "SILVER", division: "II", lp: 30 }] };
   const t = win.poolLpTrend([diamond, silver]);
-  // Diamond +50 over the window; Silver +20 over the half it was counted for. The
-  // day Silver arrives moves nothing (Diamond's +30 alone), the last day averages
-  // the two (+20, +20). A plain average of whoever was counted read as a 660-LP fall.
-  assert.equal(t.delta, 50);
-  assert.equal(t.headline, "+50", "signed like This week, with no arrow");
-  assert.match(t.svg, /\+50 LP since/);
+  // Diamond +50 over the window; Silver +20 over the half it was counted for. An
+  // average of where they stood read as a 660-LP fall. A chained index said +50,
+  // which no one could check from the cards; the average of the two climbs is +35.
+  assert.equal(t.delta, 35);
+  assert.equal(t.headline, "+35", "signed like This week, with no arrow");
+  assert.match(t.svg, /\+35 LP average climb\n2 counted accounts/);
+  assert.match(t.svg, /\+15 LP average climb\n2 counted accounts/, "the day Silver joins, at +0: (30 + 0) / 2");
   assert.equal(win.poolLpTrend([diamond]).delta, 50, "one account: the line is its own climb");
+  // two accounts that only climb: the line never goes down, though the second joins late
+  // (divided by the accounts seen so far, it spiked on the first one's climb, then fell)
+  const early = { id: "e", history: [{ t: 10 * day, tier: "GOLD", division: "II", lp: 0 }, { t: 11 * day, tier: "GOLD", division: "II", lp: 60 }, { t: 14 * day, tier: "GOLD", division: "II", lp: 80 }] };
+  const late = { id: "l", history: [{ t: 12 * day, tier: "GOLD", division: "IV", lp: 0 }, { t: 14 * day, tier: "GOLD", division: "IV", lp: 20 }] };
+  const tr = win.poolLpTrend([early, late]);
+  const vals = [...tr.svg.matchAll(/\n([+−±])([\d,]+) LP average climb/g)].map(m => (m[1] === "−" ? -1 : 1) * +m[2].replace(/,/g, ""));
+  assert.deepEqual(vals, [0, 30, 30, 50], "+60 of two accounts is +30; the second joining at +0 changes nothing; (80 + 20) / 2");
+  for (let i = 1; i < vals.length; i++) assert.ok(vals[i] >= vals[i - 1], "never down");
 });
 
 test("genSyncToken is long enough for the worker", () => {
@@ -8607,7 +8621,8 @@ test("forty Riot IDs op.gg doesn't know are one warning beside the ranks, not a 
   assert.match(warn.textContent, /^40 not foundShow$/, "one amber warning, with a way to see them");
   assert.match(warn.title, /not entered yet, renamed, or mistyped/, "and what it usually means");
   warn.click();
-  assert.equal(win.document.querySelectorAll(".card").length, 40);
+  // 43 accounts start in the list (more than 30): count rows or cards
+  assert.equal(win.document.querySelectorAll("#grid .card, #grid .rw").length, 40);
   assert.match(win.document.querySelector("#ribbon .rib-warn").textContent, /Shown$/);
 });
 
@@ -9106,16 +9121,17 @@ test("the preview says it once, on one line", () => {
 test("a phone starts with the stats folded away, and keeps them open once you open them", () => {
   const seed = [{ id: "a", gameName: "A", tagLine: "1", region: "EUW", status: "active", tags: [], history: [],
     stats: { found: true, tier: "GOLD", division: "II", lp: 5, wins: 10, losses: 8, updatedAt: Date.now() } }];
-  const phone = w => { w.matchMedia = q => ({ matches: /max-width:\s*560px/.test(q), addListener() {}, removeListener() {} }); };
+  const phone = w => { w.localStorage.removeItem("smurf-tracker-cfg"); w.matchMedia = q => ({ matches: /max-width:\s*560px/.test(q), addListener() {}, removeListener() {} }); };
   const win = bootApp(seed, phone);
-  assert.equal(win.document.getElementById("dash").innerHTML, "", "folded on a phone");
+  assert.equal(win.document.querySelector("#dash .stat"), null, "folded on a phone");
   assert.equal(win.document.getElementById("bDashToggle").getAttribute("aria-pressed"), "false");
   win.document.getElementById("bDashToggle").click();
   assert.notEqual(win.document.getElementById("dash").innerHTML, "", "one tap opens them");
   assert.equal(appGet(win, "cfg.dashCollapsed"), false, "and the choice is kept");
   const again = bootApp(seed, w => { phone(w); w.localStorage.setItem("smurf-tracker-cfg", JSON.stringify({ dashCollapsed: false })); });
-  assert.notEqual(again.document.getElementById("dash").innerHTML, "", "open next time too");
-  assert.notEqual(bootApp(seed).document.getElementById("dash").innerHTML, "", "a wider screen starts open");
+  assert.ok(again.document.querySelector("#dash .stat"), "open next time too");
+  // since 2.32 a wider screen starts folded as well (one line); opened once, it stays open
+  assert.equal(bootApp(seed, w => w.localStorage.removeItem("smurf-tracker-cfg")).document.querySelector("#dash .stat"), null, "a wider screen starts folded too");
 });
 
 // A phone list row showed a checkbox and hid the login: the reverse of what a phone is used for
@@ -10025,9 +10041,8 @@ test("a phone held sideways gets the phone's layout: stats folded, filters behin
   assert.ok(css.includes(q + "\n    .tools{display:flex;flex-wrap:wrap}"), "and the filters folded behind Filters");
   assert.equal(appGet(bootApp(), "PHONE_MQ"), "(max-width:560px), (max-height:500px) and (orientation:landscape)", "the script asks the same question");
   const seed = [{ id: "a", region: "EUW", gameName: "A", tagLine: "1", status: "active", tags: [], history: [], stats: null }];
-  const sideways = bootApp(seed, w => { w.matchMedia = m => ({ matches: m.includes("max-height:500px"), addListener() {}, removeListener() {}, addEventListener() {} }); });
+  const sideways = bootApp(seed, w => { w.localStorage.removeItem("smurf-tracker-cfg"); w.matchMedia = m => ({ matches: m.includes("max-height:500px"), addListener() {}, removeListener() {}, addEventListener() {} }); });
   assert.equal(appGet(sideways, "dashCollapsed()"), true, "the stats start folded, as on a phone held upright");
-  assert.equal(appGet(bootApp(seed), "dashCollapsed()"), false, "a desktop still opens them");
 });
 
 // On a phone the selection bar stayed at the top of the list: tick a card further down
@@ -10130,7 +10145,7 @@ test("the Average climb dates read day before month, as the charts do", () => {
   const tr = win.poolLpTrend([{ id: "a", history: [
     { t: t1, tier: "GOLD", division: "II", lp: 10 }, { t: t2, tier: "GOLD", division: "II", lp: 40 }] }]);
   assert.equal(tr.span, "19 Oct → 8 Nov");
-  assert.match(tr.svg, /\+30 LP since 19 Oct/);
+  assert.match(tr.svg, /8 Nov\n\+30 LP average climb/);
   assert.equal(win.dateLabel(t2), "8 Nov", "the chart axis says the same");
 });
 
@@ -10492,9 +10507,10 @@ test("a fresh card says nothing about when it was read; past a day it does, with
   assert.ok(card("day").querySelector('.c-meta .c-ref[data-act="check"]'), "with its Refresh");
   assert.ok(card("old").querySelector(".upd.stale"), "amber past three, as the header counts it");
   assert.deepEqual([...card("seen").querySelector(".c-meta").children].map(e => e.className), ["src"], "a last login still says itself");
-  // a check that failed is an exception, so it shows, with a way to try again
+  // a check that failed is an exception, so it shows, with a way to try again, and the age
+  // of the reading still on the card, however fresh
   runScript(win, `accounts.find(a => a.id === "fresh").stats.note = "auto-fetch failed (rate limited)"; render()`);
-  assert.deepEqual([...card("fresh").querySelector(".c-meta").children].map(e => e.className.split(" ")[0]), ["c-ref", "c-failed"]);
+  assert.deepEqual([...card("fresh").querySelector(".c-meta").children].map(e => e.className.split(" ")[0]), ["upd", "c-ref", "c-failed"]);
 });
 
 // "Add a note" and "Honor, skins…" sat on nearly every card: twenty cards, forty prompts
@@ -12203,11 +12219,13 @@ test("This week counts only change it can place in the week, and says what it le
   const wk = win.weekRecap(appGet(win, "accounts"), now);
   assert.equal(wk.lp, 30 + 10, "Near's +30, and Mixed's +10 since its reading inside the week");
   assert.equal(wk.moved, 2);
-  assert.deepEqual([...wk.left.map(x => x.a.id)].sort(), ["gap", "mixed"], "what changed across an 18-day gap is left out");
+  assert.deepEqual([...wk.left.map(x => x.a.id)], ["gap"], "an 18-day gap with nothing after it: left out");
+  assert.deepEqual([...wk.part.map(x => x.a.id)], ["mixed"], "one with a reading this week: counted from it");
   const tile = win.document.getElementById("weekStat");
   assert.ok(tile, "the tile is there");
   assert.match(tile.textContent, /\+40/);
-  assert.match(tile.textContent, /leaves out 2 accounts with no reading near the week's start/);
+  assert.match(tile.textContent, /Mixed acc counted from \d{1,2} [A-Z][a-z]{2} · leaves out Gap acc: no reading between \d{1,2} [A-Z][a-z]{2} and this week/,
+    "said apart, and with no year on a date three weeks back");
   // one account alone: named, with the date of its last reading before the week
   const one = win.weekRecap([seed[0]], now);
   assert.equal(one.moved, 0);
@@ -12360,6 +12378,128 @@ test("the AI rank check is marked experimental, and claims no reliability it has
   assert.match(fold.textContent, /It is experimental: it can miss data or find an old page, so check a surprising rank on op\.gg\./);
   assert.doesNotMatch(pageHtml, /more reliable than the free auto-fetch/);
   assert.equal(fold.open, false, "and it stays folded away");
+});
+
+// With forty accounts a wide screen opened on forty cards, a chart each: a long page to
+// scan and a heavy one to draw. More than 30 start in the list; a layout picked is kept.
+test("more than 30 accounts start in the list, unless a layout was picked", () => {
+  const many = n => Array.from({ length: n }, (_, i) => ({ id: "a" + i, gameName: "Acc" + i, tagLine: "EUW", region: "EUW", status: "active" }));
+  assert.equal(appGet(bootApp(many(30)), "ui.density"), "cards", "thirty: cards, on a wide screen");
+  assert.equal(appGet(bootApp(many(31)), "ui.density"), "list", "thirty-one: the list");
+  const picked = bootApp(many(40), w => w.localStorage.setItem("smurf-tracker-cfg", JSON.stringify({ density: "cards" })));
+  assert.equal(appGet(picked, "ui.density"), "cards", "cards picked with the view buttons stay");
+  // archived accounts aren't on the page, so they don't count
+  const arch = many(40).map((a, i) => i < 15 ? { ...a, archived: true } : a);
+  assert.equal(appGet(bootApp(arch), "ui.density"), "cards");
+  const win = bootApp(many(31));
+  assert.ok(win.document.querySelector("#grid .rw"), "drawn as rows");
+});
+
+// At 1360 by 936 the open stats put the first account almost 600 px down. They start
+// folded now, as one line with what you'd act on: the suggested game and this week.
+test("the stats start folded into one line: the suggestion, this week, and a way to open them", () => {
+  const D = 864e5, now = Date.now();
+  const acc = (id, extra) => Object.assign({ id, gameName: id, tagLine: "EUW", region: "EUW", status: "active", lastPlayedAt: now - 20 * D,
+    stats: { found: true, tier: "GOLD", division: "II", lp: 60, wins: 10, losses: 10, updatedAt: now - 3600e3 },
+    history: [{ t: now - 7.5 * D, tier: "GOLD", division: "II", lp: 20, w: 10, l: 10 }, { t: now - 3600e3, tier: "GOLD", division: "II", lp: 60, w: 10, l: 10 }] }, extra);
+  const fresh = w => w.localStorage.removeItem("smurf-tracker-cfg");
+  const win = bootApp([acc("idle", { label: "Idle one" }), acc("other", { label: "Other", lastPlayedAt: now })], fresh);
+  const doc = win.document, line = doc.querySelector("#dash .dash-line");
+  assert.ok(line, "one line");
+  assert.equal(doc.querySelector("#dash .stat"), null, "no tiles");
+  const next = line.querySelector(".dl-next");
+  assert.match(next.textContent, /^Suggested Not played in 20 days · Idle one$/);
+  assert.match(line.textContent, /This week \+80 LP/);
+  next.click();
+  assert.equal(appGet(win, "flashId"), "idle", "the suggestion goes to its account, as its tile does");
+  line.querySelector("[data-dash-open]").click();
+  assert.ok(doc.querySelector("#dash .stat"), "All stats opens them");
+  assert.equal(appGet(win, "cfg.dashCollapsed"), false, "and that is kept");
+  // nothing to say: no line
+  const quiet = bootApp([{ id: "q", gameName: "Q", tagLine: "1", region: "EUW", status: "active" }], fresh);
+  assert.equal(quiet.document.getElementById("dash").innerHTML, "");
+  assert.match(html, /\n  \.dash-line\{display:flex;/);
+  // a phone keeps it to one line: the suggestion alone (its header has the Stats button)
+  assert.match(html, /\.dash-line>\.dl-i:not\(\.dl-next\),\.dash-line>\.dl-open\{display:none\}/);
+});
+
+// "11 LP to Gold" read as "play this one" whatever the reading behind it: nine days old,
+// or a fallback op.gg didn't confirm. And the three reasons looked alike, though decay
+// costs LP and "not played in a week" is only a nudge.
+test("Suggested game says what kind of reason it is, and won't build one on a stale or uncertain reading", () => {
+  const D = 864e5, now = Date.now();
+  const acc = (id, lp, extra, statsExtra) => Object.assign({ id, gameName: id, tagLine: "EUW", region: "EUW", status: "active", lastPlayedAt: now - D,
+    stats: Object.assign({ found: true, tier: "SILVER", division: "I", lp, wins: 10, losses: 10, updatedAt: now - 3600e3 }, statsExtra) }, extra);
+  const next = pool => { const w = bootApp(pool); return { n: appGet(w, "playNext()"), w }; };
+  let { n, w } = next([acc("close", 89)]);
+  assert.deepEqual([n.a.id, n.kind, n.why], ["close", "promo", "11 LP to Gold"]);
+  assert.equal(w.document.querySelector("#dash .s-next .sg-kind.sg-promo").textContent, "Close to promotion");
+  // the same account, read nine days ago: no longer close as far as anyone knows
+  assert.equal(next([acc("old", 89, {}, { updatedAt: now - 9 * D })]).n, null);
+  // or read from the page's text without op.gg's own summary
+  assert.equal(next([acc("unsure", 89, {}, { uncertain: true })]).n, null);
+  // left alone for a week: a nudge
+  ({ n, w } = next([acc("idle", 40, { lastPlayedAt: now - 9 * D })]));
+  assert.equal(n.kind, "idle");
+  assert.match(html, /\n  \.sg-kind\.sg-decay\{color:var\(--warn-txt\)/, "decay in amber, the other two not");
+  assert.equal(appGet(w, "NEXT_KIND.decay"), "Decay risk");
+});
+
+// "Uncertain" said only in a tooltip what had happened ("Parsed without op.gg meta
+// description"), and a failed check didn't say when it failed or how old the reading
+// left on the card was.
+test("a fallback reading says so in words, and a failed check says when, beside how old the reading is", async () => {
+  const now = Date.now();
+  const win = bootApp([
+    { id: "u", gameName: "U", tagLine: "1", region: "EUW", status: "active", history: [],
+      stats: { found: true, tier: "GOLD", division: "II", lp: 40, updatedAt: now - 60e3, uncertain: true } },
+    { id: "f", gameName: "F", tagLine: "1", region: "EUW", status: "active", history: [],
+      stats: { found: true, tier: "GOLD", division: "II", lp: 40, updatedAt: now - 3 * 3600e3 } },
+  ]);
+  const card = id => win.document.querySelector(`.card[data-id="${id}"]`);
+  assert.ok([...card("u").querySelectorAll(".delta")].some(d => d.textContent === "Fallback reading"));
+  assert.doesNotMatch(card("u").textContent, /Uncertain/);
+  // a check that fails, the reading three hours old
+  runScript(win, "fetchViaProxy = async () => { throw new Error('timeout') }");
+  await win.check("f");
+  const meta = card("f").querySelector(".c-meta").textContent;
+  assert.match(meta, /Updated 3 hours ago/, "how old the reading on the card is, though under a day");
+  assert.match(meta, /Last check failed just now/, "and when the check failed");
+  assert.ok(appGet(win, "accounts.find(a => a.id === 'f').stats.failedAt") > now - 1000);
+  assert.equal(appGet(win, "accounts.find(a => a.id === 'f').stats.updatedAt"), now - 3 * 3600e3, "the reading's time is untouched");
+});
+
+// On a 126 px Wall tile a struck-through rank or a 3 px bar was the only sign an account
+// was banned, resting or out of date
+test("a Wall tile says banned, restricted, resting or out of date in one word in its corner", () => {
+  const now = Date.now(), D = 864e5;
+  const acc = (id, status, ago) => ({ id, gameName: id, tagLine: "1", region: "EUW", status, history: [],
+    stats: { found: true, tier: "GOLD", division: "II", lp: 40, updatedAt: now - ago } });
+  const win = bootApp([acc("ban", "banned", 3600e3), acc("res", "restricted", 3600e3), acc("rest", "resting", 3600e3),
+    acc("old", "active", 9 * D), acc("ok", "active", 3600e3), acc("oldban", "banned", 40 * D)]);
+  runScript(win, 'ui.density = "wall"; render()');
+  const cue = id => { const t = win.document.querySelector(`.tile[data-id="${id}"] .t-cue`); return t && [t.textContent, t.className]; };
+  assert.deepEqual(cue("ban"), ["Banned", "t-cue t-ban"]);
+  assert.deepEqual(cue("res"), ["Restricted", "t-cue t-res"]);
+  assert.deepEqual(cue("rest"), ["Resting", "t-cue t-rest"]);
+  assert.deepEqual(cue("old"), ["Out of date", "t-cue t-old"]);
+  assert.equal(cue("ok"), null, "a normal account says nothing");
+  assert.deepEqual(cue("oldban"), ["Banned", "t-cue t-ban"], "banned is the one word, however old the reading");
+});
+
+// Small grey text all met 4.5:1; two things didn't: an unset star's outline (2.8:1, under
+// the 3:1 a control needs) and the header's filters while another one was on (2.9:1)
+test("the faint parts of the page stay readable: star outlines at 3:1, stepped-back filters at 4.5:1", () => {
+  const L = h => { const x = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2]; };
+  const cr = (a, b) => { const x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const mix = (f, b, o) => "#" + [1, 3, 5].map(i => Math.round(parseInt(f.slice(i, i + 2), 16) * o + parseInt(b.slice(i, i + 2), 16) * (1 - o)).toString(16).padStart(2, "0")).join("");
+  const tok = n => html.match(new RegExp("--" + n + ":(#[0-9a-f]{6})"))[1];
+  const star = html.match(/\n  \.star\{[^}]*color:(#[0-9a-f]{6})/)[1];
+  for (const bg of ["panel", "panel2"]) assert.ok(cr(star, tok(bg)) >= 3, "an unset star against --" + bg);
+  const o = +html.match(/\.rib-row:has\(\.rib-i\.on\) \.rib-i:not\(\.on\)\{opacity:([\d.]+)\}/)[1];
+  assert.ok(cr(mix(tok("muted"), tok("bg"), o), tok("bg")) >= 4.5, "grey filter labels, stepped back");
+  for (const t of ["muted", "faint"]) for (const bg of ["bg", "panel", "panel2", "panel3"])
+    assert.ok(cr(tok(t), tok(bg)) >= 4.5, `--${t} on --${bg}: small text`);
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons
@@ -13135,7 +13275,7 @@ test("the lock screen has no back-to-top button", async () => {
    filtering", about a release they had never seen the one before of. A first
    visit records the version quietly; an update still announces itself. */
 test("a first visit is not shown a changelog; an update still is", () => {
-  const first = bootApp();
+  const first = bootApp(undefined, w => w.localStorage.removeItem("smurf-tracker-cfg"));   // nothing saved yet
   assert.doesNotMatch(first.document.getElementById("toast").textContent, /^Updated to v\d/, "nothing to compare against yet");
   assert.equal(appGet(first, "cfg.lastChangelog"), appGet(first, "APP_VERSION"), "but the version is recorded, so the next one is news");
 
