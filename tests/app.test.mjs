@@ -7901,7 +7901,7 @@ test("dash shows Group climb with a working spark tip target", () => {
   const trend = win.poolLpTrend([{ id: "a", history: hist }]);
   assert.ok(trend && trend.svg && trend.headline);
   assert.match(trend.svg, /data-spark-tip=/);
-  assert.match(trend.note, /Iron→Challenger|counted accounts/);
+  assert.match(trend.note, /each counted account's climb since its first check, added up and divided by 1$/);
   assert.ok(win.document.querySelector(".pool-spark [data-spark-tip]"));
   // Custom tip is created on first hover binding after render
   assert.equal(typeof win.bindSparkTip, "function");
@@ -7922,12 +7922,13 @@ test("Group climb: an account added later joins the line instead of dragging it"
     { t: 12 * day, tier: "SILVER", division: "II", lp: 10 },
     { t: 14 * day, tier: "SILVER", division: "II", lp: 30 }] };
   const t = win.poolLpTrend([diamond, silver]);
-  // Diamond +50 over the window; Silver +20 over the half it was counted for. The
-  // day Silver arrives moves nothing (Diamond's +30 alone), the last day averages
-  // the two (+20, +20). A plain average of whoever was counted read as a 660-LP fall.
-  assert.equal(t.delta, 50);
-  assert.equal(t.headline, "+50", "signed like This week, with no arrow");
-  assert.match(t.svg, /\+50 LP since/);
+  // Diamond +50 over the window; Silver +20 over the half it was counted for. An
+  // average of where they stood read as a 660-LP fall. A chained index said +50,
+  // which no one could check from the cards; the average of the two climbs is +35.
+  assert.equal(t.delta, 35);
+  assert.equal(t.headline, "+35", "signed like This week, with no arrow");
+  assert.match(t.svg, /\+35 LP average climb\n2 counted accounts/);
+  assert.match(t.svg, /\+15 LP average climb\n2 counted accounts/, "the day Silver joins, at +0: (30 + 0) / 2");
   assert.equal(win.poolLpTrend([diamond]).delta, 50, "one account: the line is its own climb");
 });
 
@@ -10134,7 +10135,7 @@ test("the Average climb dates read day before month, as the charts do", () => {
   const tr = win.poolLpTrend([{ id: "a", history: [
     { t: t1, tier: "GOLD", division: "II", lp: 10 }, { t: t2, tier: "GOLD", division: "II", lp: 40 }] }]);
   assert.equal(tr.span, "19 Oct → 8 Nov");
-  assert.match(tr.svg, /\+30 LP since 19 Oct/);
+  assert.match(tr.svg, /8 Nov\n\+30 LP average climb/);
   assert.equal(win.dateLabel(t2), "8 Nov", "the chart axis says the same");
 });
 

@@ -3645,28 +3645,26 @@ function poolLpTrend(pool){
   for(const days of series.values())for(const p of days)allT.add(p.t);
   const timeline=[...allT].sort((a,b)=>a-b);
   if(timeline.length<2)return null;
-  // Chained, not a plain average of whoever has a point that day: an account first
-  // checked mid-window used to drag the line by its distance from the rest, so
-  // adding a Silver account to a Diamond vault read as the group falling 300 LP.
-  // Each day moves the line by the average change of the accounts already
-  // counted; one that is new that day joins from there, moving nothing.
-  const last=new Map();
+  /* Each day: the average of each counted account's climb since its own first
+     check, which anyone can work out from the cards. Averaging where the accounts
+     stood (rather than how far each moved) made adding a Silver account to a
+     Diamond vault read as the group falling 300 LP. It was then a chained index,
+     which kept the shape but not a number you could check: one account +100 and
+     one added later at +0 still read "+100 per account". It reads +50 now. */
+  const last=new Map(), first=new Map();
   const days=[];
-  let level=0;
   for(const t of timeline){
-    let moved=0; const before=last.size;
     for(const key of keys){
       const hist=series.get(key);
       while(hist.length&&hist[0].t<=t){
         const v=hist[0].v;hist.shift();
-        if(last.has(key))moved+=v-last.get(key);
+        if(!first.has(key))first.set(key,v);
         last.set(key,v);
       }
     }
     if(last.size<1)continue;
-    if(!days.length){let sum=0;for(const v of last.values())sum+=v;level=sum/last.size}
-    else if(before)level+=moved/before;
-    days.push({t,avg:level,n:last.size});
+    let sum=0;for(const[k,v]of last)sum+=v-first.get(k);
+    days.push({t,avg:sum/last.size,n:last.size});
   }
   if(days.length<2)return null;
   const pts=days.map(d=>d.avg);
@@ -3688,14 +3686,14 @@ function poolLpTrend(pool){
   const from=fmtDay(days[0].t), to=fmtDay(days[days.length-1].t);
   const dots=coords.map((c,i)=>{
     const ch=Math.round(c.v-pts[0]);
-    const label=fmtDay(c.d.t)+"\n"+(ch>0?"+":ch<0?"−":"±")+fmtN(Math.abs(ch))+" LP since "+fmtDay(days[0].t)+"\n"+c.d.n+" counted account"+(c.d.n===1?"":"s");
+    const label=fmtDay(c.d.t)+"\n"+(ch>0?"+":ch<0?"−":"±")+fmtN(Math.abs(ch))+" LP average climb\n"+c.d.n+" counted account"+(c.d.n===1?"":"s");
     return `<circle class="pool-hit" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="8" data-spark-tip="${esc(label)}"></circle>`
       +(i===coords.length-1?`<circle class="pool-dot" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.6"></circle>`:"");
   }).join("");
   const svg=`<svg class="pool-spark" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="Average climb of counted accounts from ${esc(from)} to ${esc(to)}"><polyline fill="none" stroke="var(--teal)" stroke-width="1.5" points="${poly}"/>${dots}</svg>`;
   // signed the way This week beside it is, "+312": it alone had an arrow, "↑ +312"
   const headline=(delta>0?"+":delta<0?"−":"")+fmtN(Math.abs(delta));
-  const note=from+" → "+to+" · the average climb of counted accounts; one added later counts from its first check";
+  const note=from+" → "+to+" · each counted account's climb since its first check, added up and divided by "+days[days.length-1].n;
   // what fits under a tile: the window; the rest of the sentence is the tile's title
   const window_=from+" → "+to;
   return {svg, note, tip:note, headline, delta, span:window_};
