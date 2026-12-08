@@ -3665,7 +3665,10 @@ function poolLpTrend(pool){
      stood (rather than how far each moved) made adding a Silver account to a
      Diamond vault read as the group falling 300 LP. It was then a chained index,
      which kept the shape but not a number you could check: one account +100 and
-     one added later at +0 still read "+100 per account". It reads +50 now. */
+     one added later at +0 still read "+100 per account". It reads +50 now. Every
+     day is divided by all the accounts counted by the end, so one that joins adds
+     nothing rather than halving the line: divided by those seen so far, it spiked
+     on the first account's climb and read as a fall each time another joined. */
   const last=new Map(), first=new Map();
   const days=[];
   for(const t of timeline){
@@ -3679,7 +3682,7 @@ function poolLpTrend(pool){
     }
     if(last.size<1)continue;
     let sum=0;for(const[k,v]of last)sum+=v-first.get(k);
-    days.push({t,avg:sum/last.size,n:last.size});
+    days.push({t,avg:sum/keys.length,n:keys.length});
   }
   if(days.length<2)return null;
   const pts=days.map(d=>d.avg);

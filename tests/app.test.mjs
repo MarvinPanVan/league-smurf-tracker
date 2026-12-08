@@ -7932,6 +7932,14 @@ test("Group climb: an account added later joins the line instead of dragging it"
   assert.match(t.svg, /\+35 LP average climb\n2 counted accounts/);
   assert.match(t.svg, /\+15 LP average climb\n2 counted accounts/, "the day Silver joins, at +0: (30 + 0) / 2");
   assert.equal(win.poolLpTrend([diamond]).delta, 50, "one account: the line is its own climb");
+  // two accounts that only climb: the line never goes down, though the second joins late
+  // (divided by the accounts seen so far, it spiked on the first one's climb, then fell)
+  const early = { id: "e", history: [{ t: 10 * day, tier: "GOLD", division: "II", lp: 0 }, { t: 11 * day, tier: "GOLD", division: "II", lp: 60 }, { t: 14 * day, tier: "GOLD", division: "II", lp: 80 }] };
+  const late = { id: "l", history: [{ t: 12 * day, tier: "GOLD", division: "IV", lp: 0 }, { t: 14 * day, tier: "GOLD", division: "IV", lp: 20 }] };
+  const tr = win.poolLpTrend([early, late]);
+  const vals = [...tr.svg.matchAll(/\n([+−±])([\d,]+) LP average climb/g)].map(m => (m[1] === "−" ? -1 : 1) * +m[2].replace(/,/g, ""));
+  assert.deepEqual(vals, [0, 30, 30, 50], "+60 of two accounts is +30; the second joining at +0 changes nothing; (80 + 20) / 2");
+  for (let i = 1; i < vals.length; i++) assert.ok(vals[i] >= vals[i - 1], "never down");
 });
 
 test("genSyncToken is long enough for the worker", () => {
