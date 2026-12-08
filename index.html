@@ -353,7 +353,7 @@
           <!-- Paid and for power users, by its own description. Folded, and open on
                its own when a key is already set. -->
           <details class="fw guide" id="sAdvanced">
-            <summary>Rank checks with your own Anthropic API key (paid)</summary>
+            <summary>Rank checks with your own Anthropic API key (paid, experimental)</summary>
             <div class="adv-grid">
           <div class="fld">
             <label for="sKey">Anthropic API key (optional, stored only in this browser)</label>
@@ -367,7 +367,7 @@
             </select>
           </div>
           <div class="fw hint">
-            Check order: <b>backend URL → API key → free op.gg auto-fetch</b>. A worker with a Riot API key reads ranks from Riot directly, the most reliable source there is. With all three empty, checks use the free auto-fetch and cost nothing. The API key path (console.anthropic.com, ~1–2 ct per check) searches the web for each account: more reliable than the free auto-fetch, and only worth it for power users.
+            Check order: <b>backend URL → API key → free op.gg auto-fetch</b>. A worker with a Riot API key reads ranks from Riot directly, the most reliable source there is. With all three empty, checks use the free auto-fetch and cost nothing. The API key path (console.anthropic.com, ~1–2 ct per check) has a model search the web for each account. It is experimental: it can miss data or find an old page, so check a surprising rank on op.gg.
           </div>
             </div>
           </details>

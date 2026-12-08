@@ -12351,6 +12351,17 @@ test("sharing says what goes in the link, can leave labels out, and works in the
   await until(() => /account/.test(demo.document.getElementById("shSize").textContent), "the link to be made");
 });
 
+// The paid AI rank check was offered as "more reliable than the free auto-fetch". A model
+// searching the web for a rank is a weaker source than the page the rank is on.
+test("the AI rank check is marked experimental, and claims no reliability it hasn't got", () => {
+  const d = new JSDOM(pageHtml).window.document;
+  const fold = d.getElementById("sKey").closest("details");
+  assert.equal(fold.querySelector("summary").textContent, "Rank checks with your own Anthropic API key (paid, experimental)");
+  assert.match(fold.textContent, /It is experimental: it can miss data or find an old page, so check a surprising rank on op\.gg\./);
+  assert.doesNotMatch(pageHtml, /more reliable than the free auto-fetch/);
+  assert.equal(fold.open, false, "and it stays folded away");
+});
+
 // The header carried two names and a slogan badge beside the rank emblems and buttons
 test("the header has one name, the wordmark, and no slogan badge", () => {
   const win = bootApp();
