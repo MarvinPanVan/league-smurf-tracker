@@ -110,8 +110,14 @@ const STATUS={active:{label:"Active",short:"Active",color:"#3ddc84"},resting:{la
 
 // ---------- state ----------
 let accounts=[];
-const APP_VERSION="2.32.0";
+const APP_VERSION="2.33.0";
 const APP_CHANGELOG=[
+  {v:"2.33.0",items:[
+    "Importing saved passwords into a browser with no master password asks for one first, or reuses the encrypted backup's password",
+    "Import CSV reads an ordinary spreadsheet: a Riot ID column, any column names it knows in any case, and a CSV template in Settings",
+    "An empty vault offers Import existing accounts, and Compare shows a peak only when it's above the rank now",
+    "Streamer mode swaps Riot IDs, logins and notes for placeholders instead of blurring them",
+  ]},
   {v:"2.32.0",items:[
     "Your accounts come first: the stats start folded into one line with the suggested game and this week, and a vault of more than 30 accounts starts in the list",
     "Suggested game says what kind of reason it is, and Average climb is the average of each account's climb, a number you can check from the cards",
