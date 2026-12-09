@@ -5477,7 +5477,8 @@ $("bShare").addEventListener("click",()=>{$("moreMenu").classList.add("hidden");
 /* ---- streamer mode ----
    For streaming or sharing the screen: whatever would let a viewer find an
    account — its Riot ID, login, email, notes, or a name that is only its Riot
-   name — is blurred on screen and left out of tooltips and messages. The
+   name — is replaced by a placeholder on screen and left out of tooltips and
+   messages. The
    labels you gave your accounts stay: you chose those. One key (H) or the ⋯
    menu turns it on; turning it off takes a click on the header's pill, so a
    stray key can never reveal anything mid-stream. */
