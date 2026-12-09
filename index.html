@@ -35,7 +35,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="app.css?v=2.32.0">
+<link rel="stylesheet" href="app.css?v=2.33.0">
 </head>
 <body data-atmosphere="spotlight">
 <!-- A shared snapshot opens here instead of the app: see openSnapshot -->
@@ -453,6 +453,7 @@
           <button type="button" data-proxy="bExportEnc" class="b-teal">Export encrypted backup…</button>
           <button type="button" data-proxy="bImport">Import backup</button>
           <button type="button" data-proxy="bImportCsv">Import CSV</button>
+          <button type="button" id="bCsvTemplate" title="A spreadsheet with the columns Import CSV reads, and an example row">CSV template</button>
         </div>
         <!-- Plain files were two of the five buttons in the ⋯ menu, beside the encrypted
              one. Anyone who opens them reads every login, so they wait one step down. -->
@@ -778,6 +779,7 @@
 
   <input type="file" id="fileIn" accept=".json,application/json" class="hidden">
   <input type="file" id="fileInCsv" accept=".csv,text/csv" class="hidden">
+  <input type="file" id="fileInAny" accept=".json,.csv,.tsv,.txt,application/json,text/csv" class="hidden">
   <!-- Sixty cards is thirteen screens, and the only way back was to scroll all of
        them again. Kept out of the way until there is actually something to go back
        up to. Inside #appRoot: on the lock screen the header is display:none, which
@@ -893,6 +895,6 @@
   <div id="srSay" class="sr-only" role="status" aria-live="polite"></div>
 </div>
 
-<script src="app.js?v=2.32.0"></script>
+<script src="app.js?v=2.33.0"></script>
 </body>
 </html>

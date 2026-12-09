@@ -110,8 +110,14 @@ const STATUS={active:{label:"Active",short:"Active",color:"#3ddc84"},resting:{la
 
 // ---------- state ----------
 let accounts=[];
-const APP_VERSION="2.32.0";
+const APP_VERSION="2.33.0";
 const APP_CHANGELOG=[
+  {v:"2.33.0",items:[
+    "Importing saved passwords into a browser with no master password asks for one first, or reuses the encrypted backup's password",
+    "Import CSV reads an ordinary spreadsheet: a Riot ID column, any column names it knows in any case, and a CSV template in Settings",
+    "An empty vault offers Import existing accounts, and Compare shows a peak only when it's above the rank now",
+    "Streamer mode swaps Riot IDs, logins and notes for placeholders instead of blurring them",
+  ]},
   {v:"2.32.0",items:[
     "Your accounts come first: the stats start folded into one line with the suggested game and this week, and a vault of more than 30 accounts starts in the list",
     "Suggested game says what kind of reason it is, and Average climb is the average of each account's climb, a number you can check from the cards",
@@ -2188,13 +2194,13 @@ function loginButtonsHTML(a,open){
    card and in an opened list row. */
 function loginPanelHTML(a,rev){
   return `<div class="login${rev||""}">
-      <div class="lrow"><span class="val ${a.login?"":"none"}">${a.login?esc(a.login):"no username saved"}</span><span class="lbtns">${a.login?`<button data-act="copylogin">Copy</button>`:""}</span></div>
-      <div class="lrow"><span class="val mono ${a.password?"":"none"}" style="font-family:${a.password?"":"inherit"}">${a.password?(shownPw.has(a.id)?esc(a.password):"••••••••••"):"no password saved"}</span><span class="lbtns">${a.password?`<button data-act="togglepw">${shownPw.has(a.id)?"Hide":"Show"}</button><button data-act="copypw">Copy</button>`:""}</span></div>
+      <div class="lrow"><span class="val ${a.login?"":"none"}">${a.login?sens(esc(a.login)):"no username saved"}</span><span class="lbtns">${a.login?`<button data-act="copylogin">Copy</button>`:""}</span></div>
+      <div class="lrow"><span class="val mono ${a.password?"":"none"}" style="font-family:${a.password?"":"inherit"}">${a.password?(shownPw.has(a.id)?sens(esc(a.password)):"••••••••••"):"no password saved"}</span><span class="lbtns">${a.password?`<button data-act="togglepw">${shownPw.has(a.id)?"Hide":"Show"}</button><button data-act="copypw">Copy</button>`:""}</span></div>
       ${pwWarnHTML(a)}
-      ${a.email?`<div class="lrow"><span class="val">${esc(a.email)}</span><span class="lbtns"><button data-act="copymail">Copy</button></span></div>`:""}
+      ${a.email?`<div class="lrow"><span class="val">${sens(esc(a.email))}</span><span class="lbtns"><button data-act="copymail">Copy</button></span></div>`:""}
       <!-- The two facts Riot asks for when an account has to be recovered, which is
            exactly the moment you are looking at this panel. -->
-      ${a.birthdate?`<div class="lrow"><span class="val"><span class="lk">Date of birth</span>${esc(fmtDate(a.birthdate))}</span><span class="lbtns"><button data-act="copybirth">Copy</button></span></div>`:""}
+      ${a.birthdate?`<div class="lrow"><span class="val"><span class="lk">Date of birth</span>${sens(esc(fmtDate(a.birthdate)))}</span><span class="lbtns"><button data-act="copybirth">Copy</button></span></div>`:""}
       ${a.createdOn?`<div class="lrow"><span class="val"><span class="lk">Created</span>${esc(fmtDate(a.createdOn))}<em class="lage">${esc(ageFrom(a.createdOn))}</em></span></div>`:""}
     </div>`;
 }
@@ -3798,7 +3804,7 @@ function renderCompare(){
     return `<div class="cmp-side">
       <span class="cmp-pic"><b aria-hidden="true">${esc(initial)}</b>${url?`<img src="${esc(url)}" alt="" loading="lazy" data-ico>`:""}</span>
       <div class="cmp-nm" title="${esc(plainName(acc))}">${nameOf(acc)}</div>
-      <div class="cmp-id">${sens(esc(acc.gameName)+"#"+esc(acc.tagLine))} · ${esc(acc.region)}</div>
+      <div class="cmp-id">${sens(esc(acc.gameName)+"#"+esc(acc.tagLine),"Riot ID hidden")} · ${esc(acc.region)}</div>
       <div class="cmp-rk${ranked?"":" q"}" style="color:${tierColor(s.tier)}">${ranked?crest(s.tier,"cmp-crest"):""}<span>${esc(rank)}</span></div>
       <div class="cmp-lp">${ranked&&s.lp!=null?esc(fmtN(s.lp)+" LP"):"&nbsp;"}</div>
     </div>`;
@@ -3811,7 +3817,9 @@ function renderCompare(){
     const s=acc.stats||{}, wl=winLoss(s), tr=wrTrend(acc), seen=openedAt(acc);
     return {
       record:[wl.w!=null?fmtN(wl.w)+"W":"",wl.l!=null?fmtN(wl.l)+"L":""].filter(Boolean).join(" "),
-      wr:wl.wr, peak:peakInfo(acc).peak||"", trend:tr?(tr.d>0?"+":"")+tr.d+" pp":"",
+      // only a peak above the rank it has now, as the card says it: an account
+      // imported from a spreadsheet, with one reading, had its current rank as "Peak"
+      wr:wl.wr, peak:(p=>p.peakV!=null?p.peak:"")(peakInfo(acc)), trend:tr?(tr.d>0?"+":"")+tr.d+" pp":"",
       login:seen?timeAgo(seen):"", level:s.level!=null?String(s.level):"",
     };
   };
@@ -5475,13 +5483,19 @@ $("bShare").addEventListener("click",()=>{$("moreMenu").classList.add("hidden");
 /* ---- streamer mode ----
    For streaming or sharing the screen: whatever would let a viewer find an
    account — its Riot ID, login, email, notes, or a name that is only its Riot
-   name — is blurred on screen and left out of tooltips and messages. The
+   name — is replaced by a placeholder on screen and left out of tooltips and
+   messages. The
    labels you gave your accounts stay: you chose those. One key (H) or the ⋯
    menu turns it on; turning it off takes a click on the header's pill, so a
    stray key can never reveal anything mid-stream. */
 function streamerOn(){return !!cfg.streamer}
-function sens(html){return`<span class="sens">${html}</span>`}
-function nameOf(a){return a.label?esc(a.label):sens(esc(a.gameName||""))}
+/* Streamer mode blurred these, and the text was still on the page: a screen reader
+   read it out, and a blurred line is not always hard to make out. With it on, the
+   page doesn't have them: a word stands in. Your own labels stay, so the accounts
+   can still be told apart; the fields of a form you are editing stay blurred, as
+   they need the real value to be edited. */
+function sens(html,what){return streamerOn()?`<span class="sens-off">${esc(what||"Hidden")}</span>`:`<span class="sens">${html}</span>`}
+function nameOf(a){return a.label?esc(a.label):sens(esc(a.gameName||""),"Riot ID hidden")}
 function plainName(a){return a.label||(streamerOn()?"an unlabelled account":a.gameName||"")}
 function applyStreamer(){
   const on=streamerOn();
@@ -5722,7 +5736,7 @@ function noteBlockHTML(a,rev){
   // empty one is just a quiet line rather than a filled box.
   // capped on the card face; whole once Details is open
   const cap=!openInfo.has(a.id), facts=noteFactsHTML(a,true,cap);
-  if(a.notes||facts)return`<div class="c-notes${cap?" capped":""}" data-act="noteedit" title="Click to edit the note"><span class="k">Notes ${icon("pencil")}</span>${facts}${a.notes?`<div class="nt">${sens(esc(a.notes))}</div>`:""}</div>`;
+  if(a.notes||facts)return`<div class="c-notes${cap?" capped":""}" data-act="noteedit" title="Click to edit the note"><span class="k">Notes ${icon("pencil")}</span>${facts}${a.notes?`<div class="nt">${sens(esc(a.notes),"Notes hidden")}</div>`:""}</div>`;
   /* An empty note was two invitations, "Add a note" and "Honor, skins…", on nearly
      every card: twenty cards, forty prompts. It says nothing now, on a card or in an
      opened list row: Add note is in the ⋯ menu of both. */
@@ -5941,7 +5955,7 @@ function rowHTML(a,i){
         <span class="rw-nm" title="${esc(plainName(a))}"><span class="nm-t">${nameOf(a)}</span>${a.fav?` <span class="rw-star">${icon("star")}</span>`:""}${a.flagged?flagMark():""}${isLive(a)&&isFailed(a)?
           // the card's "Last check failed", on the row's first line so a phone shows it too
           `<span class="rw-failed" role="img" aria-label="Last check failed" title="${esc("Last check failed. "+failReason(s.note))}">${icon("alert")}<span class="rw-failed-t">Last check failed</span></span>`:""}</span>
-        <span class="rw-sub"><span class="rw-tag sens">${esc(a.gameName)}#${esc(a.tagLine)}</span>${(a.tags||[]).length?`<span class="rw-tags">${a.tags.slice(0,3).map(t=>`<i>${esc(t)}</i>`).join("")}</span>`:""}</span>
+        <span class="rw-sub"><span class="rw-tag">${sens(esc(a.gameName)+"#"+esc(a.tagLine),"Riot ID hidden")}</span>${(a.tags||[]).length?`<span class="rw-tags">${a.tags.slice(0,3).map(t=>`<i>${esc(t)}</i>`).join("")}</span>`:""}</span>
       </span>
       <span class="rw-spark">${sparkline(thisSeason(a.history),col)
         // Nothing to plot yet, so the slot offers the one thing that would change
@@ -6083,7 +6097,7 @@ function rowSumHTML(a){
   const rec=total>0?[w!=null?fmtN(w)+"W":"",l!=null?fmtN(l)+"L":""].filter(Boolean).join(" "):"";
   const ch=dead?"":lpChangeHTML(a);
   return `<div class="rw-sum"><div class="rw-sum-l">
-      <span class="rw-sum-id"><span class="sens">${esc(a.gameName)}#${esc(a.tagLine)}</span> · ${esc(a.region)}</span>
+      <span class="rw-sum-id">${sens(esc(a.gameName)+"#"+esc(a.tagLine),"Riot ID hidden")} · ${esc(a.region)}</span>
       ${rec?`<span class="rw-sum-wl">${esc(rec)}${wr!==null?` · <span class="wrv${wr>=50?" wr-good":""}">${wr}% WR</span>`:""}</span>`:""}
     </div>${ch?`<div class="c-deltas">${ch}</div>`:""}</div>${goalHTML(a)}`;
 }
@@ -6226,8 +6240,8 @@ function cardHTML(a,i){
       <div class="c-id">
         <!-- the name is ellipsised at the card's width, so the full one has to be
              available somewhere; hovering is the only place left for it -->
-        <div class="c-name"><span title="${esc(plainName(a))}"${a.label?"":' class="sens"'}>${esc(a.label||a.gameName)}</span>${a.flagged?flagMark():""}${a.status&&a.status!=="active"?`<span class="stchip" style="color:${st.color};background:${st.color}1f" title="${esc(st.label)}">${esc(st.short||st.label)}</span>`:""}</div>
-        <button class="rid" data-act="copyid" title="Copy Riot ID"><span class="sens">${esc(a.gameName)}<b>#${esc(a.tagLine)}</b></span></button>
+        <div class="c-name"><span title="${esc(plainName(a))}"${a.label?"":streamerOn()?' class="sens-off"':' class="sens"'}>${a.label?esc(a.label):streamerOn()?"Riot ID hidden":esc(a.gameName)}</span>${a.flagged?flagMark():""}${a.status&&a.status!=="active"?`<span class="stchip" style="color:${st.color};background:${st.color}1f" title="${esc(st.label)}">${esc(st.short||st.label)}</span>`:""}</div>
+        <button class="rid" data-act="copyid" title="Copy Riot ID">${sens(esc(a.gameName)+"<b>#"+esc(a.tagLine)+"</b>","Riot ID hidden")}</button>
       </div>
       <div class="c-chrome">
         <input type="checkbox" class="bulkchk" data-act="select" ${selected.has(a.id)?"checked":""} title="Select for bulk actions" aria-label="Select for bulk actions">
@@ -6563,7 +6577,9 @@ function renderGrid(){
       +`<ol class="wl-steps"><li><span class="wl-n">1</span><b>Add an account</b><span>Its Riot ID and region. The login is optional.</span></li>`
       +`<li><span class="wl-n">2</span><b>Check its rank</b><span>Free and automatic, read from op.gg. No key needed.</span></li>`
       +`<li><span class="wl-n">3</span><b>Log in fast</b><span>Copy username, then Copy password: one click each, on the card.</span></li></ol>`
-      +`<div class="wl-acts"><button id="bEmptyAdd" class="b-fill">+ Add account</button><button id="bDemo">${icon("eye")} Preview with example data</button></div>`
+      /* Moving in from a spreadsheet or another browser is the first thing many people
+         do, and Import sat in the ⋯ menu, which an empty vault's first screen hides */
+      +`<div class="wl-acts"><button id="bEmptyAdd" class="b-fill">+ Add account</button><button id="bEmptyImport">${icon("upload")} Import existing accounts</button><button id="bDemo">${icon("eye")} Preview with example data</button></div>`
       +`<p class="wl-note">${icon("lock")}<span>Logins, passwords and notes stay in this browser. A rank check sends only the Riot ID to op.gg, through a public proxy. Clearing the browser's data clears the vault too, so keep a backup.</span></p></div></div>`);
   }else if(list.length===0){
     /* The zero-accounts state offers Add account and the demo; this one used to
@@ -7007,12 +7023,31 @@ function renderPassNote(){
    master password, asked for right here; the account saves once it is set. A vault
    saved before this, or a backup imported, still loads with its passwords as they
    are (the lock prompt keeps asking about those). */
-function askMasterForPassword(){
+function askMasterForPassword(o){
+  o=o||{};
   return ask({title:"Choose a master password",
-    body:"Passwords are kept encrypted, and this unlocks them when you open the app. Face ID, a fingerprint or Windows Hello can stand in for it once set up in Settings › Security. It can't be recovered if lost.",
+    body:(o.lead||"")+"Passwords are kept encrypted, and this unlocks them when you open the app. Face ID, a fingerprint or Windows Hello can stand in for it once set up in Settings › Security. It can't be recovered if lost.",
     fields:[{label:"Master password",type:"password",ac:"new-password"},{label:"The same again",type:"password",ac:"new-password"}],
-    check:v=>v[0].length<4?"At least 4 characters":v[0]!==v[1]?"The two passwords don't match":"",ok:"Set it and save"})
+    check:v=>v[0].length<4?"At least 4 characters":v[0]!==v[1]?"The two passwords don't match":"",ok:o.ok||"Set it and save"})
     .then(v=>v?setVaultPassword(v[0]):false);
+}
+/* The same rule for what comes in from a file. Restoring an encrypted backup into a
+   browser with no master password wrote its logins to disk in plain text, and said
+   so only at the next visit, though the backup's own password had just been typed.
+   Before anything with a saved password is written, the vault gets a master
+   password: for an encrypted backup, the one that opened it (one password to
+   remember), or another one; for a plain file, one chosen now. Saying no imports
+   nothing. A file with no passwords in it asks nothing. */
+async function protectImport(incoming,backupPw){
+  if(vaultPassword||!incoming.some(a=>a&&a.password))return true;
+  if(backupPw){
+    const v=await ask({title:"Lock this vault with the same password?",
+      body:"This backup holds saved passwords, and this browser has no master password yet. Locking the vault with the password you just typed keeps them encrypted here too, and it unlocks the app from now on.",
+      ok:"Use the same password",alt:"Choose another",cancel:"Cancel the import"});
+    if(v==="ok")return setVaultPassword(backupPw);
+    if(v!=="alt")return false;
+  }
+  return askMasterForPassword({lead:"This file holds saved passwords, so the import needs a master password first. ",ok:"Set it and import"});
 }
 function closeForm(){$("form").classList.add("hidden");editingId=null}
 /* Only "Set a master password" asked before dropping what the form held. Escape,
@@ -7682,7 +7717,7 @@ function doImport(file){
   rd.onload=async()=>{
     try{
       const p=JSON.parse(rd.result);
-      let list=null;
+      let list=null, backupPw=null;
       // Encrypted export: {encrypted:true,envelope:{__enc,…}} — or a bare envelope.
       const envelope=(p&&p.envelope&&p.envelope.__enc)?p.envelope
         :(p&&p.__enc)?p:null;
@@ -7694,7 +7729,7 @@ function doImport(file){
             body:tries?"That password didn't open it. Try again.":"Type the password it was exported with.",
             fields:[{label:"Backup password",type:"password",ac:"current-password"}],check:v=>v[0]?"":"Type the password",ok:"Open"});
           if(!v)return;
-          try{list=await decryptData(v[0],envelope)}catch(e){list=null}
+          try{list=await decryptData(v[0],envelope);backupPw=v[0]}catch(e){list=null}
         }
       }else{
         list=Array.isArray(p)?p:p.accounts;
@@ -7721,9 +7756,10 @@ function doImport(file){
       const how=accounts.length>0?await askMergeOrReplace("backup",cleaned.length):"replace";
       if(!how)return;
       const merge=how==="merge";
+      const seen=new Set(accounts.map(key));
+      const add=cleaned.filter(a=>!seen.has(key(a)));
+      if(!await protectImport(merge?add:cleaned,backupPw)){toast("Nothing imported");return}
       if(merge){
-        const seen=new Set(accounts.map(key));
-        const add=cleaned.filter(a=>!seen.has(key(a)));
         accounts=accounts.concat(add);
         if(!await saveDB()){toast("Import saved in memory but could not write to storage");render();return}
         render();
@@ -7790,6 +7826,42 @@ function csvNoteInfo(header,get){
   }
   return normInfo(out);
 }
+/* A spreadsheet of accounts read only if its columns had this app's export names:
+   "Riot ID;Region;Label;Notes", the way anyone would write it, imported nothing and
+   said "That file has no accounts in it". Columns are found by the names people use
+   (any case, spaces and punctuation ignored), and one Riot ID column written as
+   Name#TAG stands in for a name and a tag. */
+const CSV_COLS={
+  riotId:["riotid","riotidtag","nametag","name#tag","account","accountname"],
+  gameName:["gamename","name","riotname","summonername","summoner","ign","ingamename"],
+  tagLine:["tagline","tag","riottag","hashtag"],
+  region:["region","server","shard","platform"],
+  label:["label","nickname","nick","alias"],
+  login:["login","username","user","loginname","accountlogin"],
+  password:["password","pass","pw","pwd"],
+  email:["email","mail","emailaddress"],
+  notes:["notes","note","comment","comments"],
+  status:["status"],tier:["tier","rank"],division:["division","div"],lp:["lp","leaguepoints"],
+  wins:["wins","win","w"],losses:["losses","loss","l"],level:["level","lvl","summonerlevel"],
+  createdOn:["createdon","created"],birthdate:["birthdate","dateofbirth","dob","birthday"],
+  tags:["tags"],favorite:["favorite","fav"],lastUpdated:["lastupdated"],
+};
+const csvKey=h=>String(h||"").toLowerCase().replace(/[^a-z0-9#]/g,"");
+function csvColumns(header){
+  const at={}, keys=header.map(csvKey);
+  for(const[k,names]of Object.entries(CSV_COLS)){
+    const i=keys.findIndex(h=>names.includes(h));
+    if(i>=0)at[k]=i;
+  }
+  return at;
+}
+// One row of names, one example under it: what Import CSV reads without asking
+function downloadCsvTemplate(){
+  const csv="\uFEFF"+["Riot ID,Region,Label,Username,Password,Email,Notes,Tags",
+    "Example Name#EUW,EUW,Main account,my_login,,me@example.com,Anything you like,mid|duo"].join("\r\n")+"\r\n";
+  downloadBlob(new Blob([csv],{type:"text/csv"}),"smurf-tracker-template.csv");
+  toast("Template downloaded. Fill it in, then Import CSV");
+}
 function doImportCSV(file){
   if(vaultLocked()){toast("Unlock the vault before importing");return}
   if(previewMode){previewMode=false;accounts=[]}
@@ -7803,21 +7875,33 @@ function doImportCSV(file){
       // Only un-escape the apostrophe csvCell() adds when this is one of our own exports —
       // a third-party CSV whose password genuinely starts with ' must come through untouched.
       const ownExport=header.includes("gameName")&&header.includes("favorite")&&header.includes("lastUpdated");
+      const at=csvColumns(header);
+      // no way to tell which account a row is: say so, and what the file has instead
+      if(at.riotId==null&&at.gameName==null){
+        toast("No Riot ID column in that file. It has: "+header.filter(Boolean).slice(0,8).join(", ")+". Use one Riot ID column (Name#TAG), or gameName and tagLine","Get the template",downloadCsvTemplate);
+        return;
+      }
       const key=a=>(a.gameName+"#"+a.tagLine+"@"+a.region).toLowerCase();
       const fileSeen=new Set();
       const list=rows.slice(1).map(r=>{
         const get=name=>{
-          const i=header.indexOf(name);
+          // the export's own names first (its extra note columns are read by name below)
+          const i=header.indexOf(name)>=0?header.indexOf(name):at[name]!=null?at[name]:-1;
           const v=i>=0?(r[i]||""):"";
           return ownExport&&v.startsWith("'")?v.slice(1):v;
         };
-        const gameName=get("gameName"),tagLine=get("tagLine");
+        let gameName=get("gameName").trim(),tagLine=get("tagLine").trim().replace(/^#/,"");
+        // "Name#TAG" in a Riot ID column, or in the name column with no tag column
+        const rid=(at.riotId!=null?get("riotId"):!tagLine?gameName:"").trim(), h=rid.lastIndexOf("#");
+        if(h>0&&!tagLine){gameName=rid.slice(0,h).trim();tagLine=rid.slice(h+1).trim()}
         if(!gameName||!tagLine)return null;
         /* As typed in a spreadsheet: "gold", "Gold 2", "ii". A division of "2" was
            stored as written, read by the chart as IV and shown as "Gold 2". */
         // a tier the app knows, or none: "Plat" or "Gold-ish" became a rank nothing could chart
-        const t0=get("tier").trim().toUpperCase(), tier=TIER_ORDER.includes(t0)||t0==="UNRANKED"?t0:"";
-        const dv=get("division").trim().toUpperCase(), div={"1":"I","2":"II","3":"III","4":"IV"}[dv]||(dv in DIV_ORDER?dv:null);
+        // and a rank in one cell, as a sheet writes it: "Gold 2", "Platinum IV"
+        const rk=/^([a-z]+)\s+([1-4]|iv|iii|ii|i)$/i.exec(get("tier").trim());
+        const t0=(rk?rk[1]:get("tier")).trim().toUpperCase(), tier=TIER_ORDER.includes(t0)||t0==="UNRANKED"?t0:"";
+        const dv=(rk?rk[2]:get("division")).trim().toUpperCase(), div={"1":"I","2":"II","3":"III","4":"IV"}[dv]||(dv in DIV_ORDER?dv:null);
         return sanitizeAccount({
           id:uid(),tags:get("tags")?get("tags").split("|").filter(Boolean):[],history:[],
           label:get("label"),region:normRegion(get("region")),gameName,tagLine,status:normStatus(get("status")),
@@ -7828,13 +7912,14 @@ function doImportCSV(file){
         });
       }).filter(Boolean)
         .filter(a=>{const k=key(a);if(fileSeen.has(k))return false;fileSeen.add(k);return true});
-      if(!list.length){toast("That file has no accounts in it");return}
+      if(!list.length){toast("None of its rows has a whole Riot ID. Write it as Name#TAG, or the name and the tag in two columns","Get the template",downloadCsvTemplate);return}
       const how=accounts.length>0?await askMergeOrReplace("file",list.length):"replace";
       if(!how)return;
       const merge=how==="merge";
+      const seen=new Set(accounts.map(key));
+      const add=list.filter(a=>!seen.has(key(a)));
+      if(!await protectImport(merge?add:list,null)){toast("Nothing imported");return}
       if(merge){
-        const seen=new Set(accounts.map(key));
-        const add=list.filter(a=>!seen.has(key(a)));
         accounts=accounts.concat(add);
         if(!await saveDB()){toast("Import saved in memory but could not write to storage");render();return}
         render();
@@ -8651,6 +8736,17 @@ $("bDeleteAll").addEventListener("click",async()=>{
 $("bExitPreview").addEventListener("click",()=>{previewMode=false;accounts=[];render()});
 $("fileIn").addEventListener("change",e=>{if(e.target.files[0])doImport(e.target.files[0]);e.target.value=""});
 $("bImportCsv").addEventListener("click",()=>$("fileInCsv").click());
+$("bCsvTemplate").addEventListener("click",downloadCsvTemplate);
+// a backup or a spreadsheet, whichever it is: a JSON file is a backup, anything else a CSV
+$("fileInAny").addEventListener("change",e=>{
+  const f=e.target.files[0];e.target.value="";if(!f)return;
+  if(/\.json$/i.test(f.name))return doImport(f);
+  if(/\.(csv|tsv|txt)$/i.test(f.name))return doImportCSV(f);
+  const rd=new FileReader();
+  rd.onload=()=>{let json=false;try{JSON.parse(rd.result);json=true}catch(x){}json?doImport(f):doImportCSV(f)};
+  rd.onerror=()=>toast("Couldn't read that file");
+  rd.readAsText(f);
+});
 $("fileInCsv").addEventListener("change",e=>{if(e.target.files[0])doImportCSV(e.target.files[0]);e.target.value=""});
 $("bBulkAdd").addEventListener("click",()=>{
   closeAllPanels();
@@ -9009,7 +9105,7 @@ function renderPalette(){
         +`<span class="pal-pic"><b aria-hidden="true">${esc(initial)}</b>${url?`<img src="${esc(url)}" alt="" loading="lazy" data-ico>`:""}`
         +`${isRanked(a)?crest(s.tier):""}</span>`
         +`<span class="pal-t"><span class="pal-n">${nameOf(a)}</span>`
-        +`<span class="pal-s">${sens(esc(a.gameName)+"#"+esc(a.tagLine))} · ${esc(a.region)}</span></span>`
+        +`<span class="pal-s">${sens(esc(a.gameName)+"#"+esc(a.tagLine),"Riot ID hidden")} · ${esc(a.region)}</span></span>`
         +`<span class="pal-r${isRanked(a)?"":" q"}" style="color:${col}">${esc(isRanked(a)?shortRank(s)||"":isChecked(a)?(notPlaced(a)?"Not placed yet":"Unranked"):"Never checked")}</span>`
         +`</button>`;
     }else{
@@ -9327,6 +9423,7 @@ function clearFilters(){
 async function onCardClick(e){
   // closest(), not target.id: a click on the button's icon lands on the svg
   if(e.target.closest("#bDemo")){loadDemo();return}
+  if(e.target.closest("#bEmptyImport")){$("fileInAny").click();return}
   if(e.target.closest("#bEmptyAdd")){$("bAdd").click();return}
   if(e.target.closest("#bClearFilters")){clearFilters();return}
   const btn=e.target.closest("[data-act]");if(!btn)return;

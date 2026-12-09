@@ -396,12 +396,10 @@ test("CSV export -> import round-trips a formula-looking password unchanged", as
   const csv = [cols.join(","), row.map(win.csvCell).join(",")].join("\r\n");
 
   const file = new win.File([csv], "rt.csv", { type: "text/csv" });
+  masterYes(win);   // a password in it: the vault is locked first, so read it from the vault
   win.doImportCSV(file);
-  await until(() => win.localStorage.getItem("smurf-tracker"), "the CSV import to be written");
-
-  const stored = JSON.parse(win.localStorage.getItem("smurf-tracker"));
-  assert.equal(stored.length, 1);
-  assert.equal(stored[0].password, nasty, "password must survive the escape/un-escape round trip byte-for-byte");
+  await until(() => appGet(win, "accounts.length") === 1, "the CSV import");
+  assert.equal(appGet(win, "accounts[0].password"), nasty, "password must survive the escape/un-escape round trip byte-for-byte");
 });
 
 test("a third-party CSV whose password starts with an apostrophe is left untouched", async () => {
@@ -409,11 +407,10 @@ test("a third-party CSV whose password starts with an apostrophe is left untouch
   // No "favorite"/"lastUpdated" columns => not one of our exports => no un-escaping
   const csv = "gameName,tagLine,region,password\r\nForeign,1234,EUW,'quoted";
   const file = new win.File([csv], "foreign.csv", { type: "text/csv" });
+  masterYes(win);
   win.doImportCSV(file);
-  await until(() => win.localStorage.getItem("smurf-tracker"), "the CSV import to be written");
-
-  const stored = JSON.parse(win.localStorage.getItem("smurf-tracker"));
-  assert.equal(stored[0].password, "'quoted");
+  await until(() => appGet(win, "accounts.length") === 1, "the CSV import");
+  assert.equal(appGet(win, "accounts[0].password"), "'quoted");
 });
 
 test("safeIconUrl only lets https URLs through", () => {
@@ -543,6 +540,7 @@ test("CSV import adds accounts from a well-formed export-shaped file", async () 
   const csv = "label,gameName,tagLine,region,status,tier,division,lp,wins,losses,level,login,password,email,tags,notes,favorite,lastUpdated\n"
     + "Test,CSV Import,4242,EUW,active,GOLD,II,50,10,5,100,user1,pass1,a@b.com,tag1|tag2,notes here,yes,";
   const file = new win.File([csv], "test.csv", { type: "text/csv" });
+  masterYes(win);
   win.doImportCSV(file);
   await until(() => win.document.querySelectorAll(".card").length === 1, "the imported account to render");
   assert.match(win.document.getElementById("grid").textContent, /CSV Import/);
@@ -1565,15 +1563,19 @@ test("Streamer mode: Riot IDs, logins, emails and notes are hidden on screen and
   assert.equal(cfg().streamer, true, "and it survives a reload mid-stream");
   assert.equal(doc.getElementById("streamerPill").classList.contains("hidden"), false, "the header says so");
   const css = [...doc.querySelectorAll("style")].map(s => s.textContent).join("\n");
-  assert.match(css, /body\.streamer :is\(\.sens,\.login \.val,\.c-notes textarea\)[^{]*\{filter:blur/);
-  assert.match(css, /body\.streamer :is\(#fName,#fTag,#fLogin,#fPass,#fEmail,#fNotes/, "the edit form too");
-  // every Riot ID sits inside something blurred
-  for (const id of ["1", "2"]) assert.ok(card(id).querySelector(".rid .sens").textContent.includes("Secret" + id));
+  // Blurred, the text was still on the page for a screen reader to read out. It isn't
+  // there now: a word stands in. A form being edited keeps the blur, needing the value.
+  assert.match(css, /body\.streamer :is\(#fName,#fTag,#fLogin,#fPass,#fEmail,#fNotes/, "the edit form stays blurred");
+  for (const id of ["1", "2"]) {
+    assert.equal(card(id).querySelector(".rid .sens-off").textContent, "Riot ID hidden");
+    assert.doesNotMatch(card(id).textContent, /Secret|TAG\d/, "no Riot ID anywhere on the card, to read or to hear");
+  }
   assert.equal(card("1").querySelector(".c-name").textContent.trim(), "Main", "a label you chose stays readable");
-  assert.ok(card("2").querySelector(".c-name .sens"), "a name that is only the Riot name is blurred");
-  assert.equal(card("1").querySelector(".c-name .sens"), null);
+  assert.equal(card("2").querySelector(".c-name .sens-off").textContent, "Riot ID hidden", "a name that is only the Riot name is not shown");
+  assert.equal(card("1").querySelector(".c-name .sens-off"), null);
   assert.doesNotMatch(card("2").querySelector(".c-name span").getAttribute("title"), /Secret2/, "and kept out of its tooltip");
-  assert.ok(card("1").querySelector(".c-notes .sens").textContent.includes("Elementalist"), "notes are blurred");
+  assert.equal(card("1").querySelector(".c-notes .sens-off").textContent, "Notes hidden");
+  assert.doesNotMatch(card("1").textContent, /Elementalist/, "the note isn't on the page");
   // messages carry no Riot ID either
   runScript(win, `commitStats("2", accounts.find(a => a.id === "2"), {found:true,tier:"GOLD",division:"I",lp:1,updatedAt:Date.now(),
     puuid:"${"q".repeat(78)}",riotId:{name:"NewSecret",tag:"NEW"}})`);
@@ -1585,7 +1587,8 @@ test("Streamer mode: Riot IDs, logins, emails and notes are hidden on screen and
   assert.doesNotMatch(win.__notes[0], /Secret/, "a tier-up notification names no Riot ID");
   // other views
   doc.querySelector('#density [data-density="list"]').click();
-  assert.ok(doc.querySelector('#grid [data-id="1"] .rw-tag.sens'), "the list's Riot ID column");
+  assert.equal(doc.querySelector('#grid [data-id="1"] .rw-tag .sens-off').textContent, "Riot ID hidden", "the list's Riot ID column");
+  assert.doesNotMatch(doc.getElementById("grid").textContent, /Secret|TAG\d/, "none anywhere in the list");
   doc.querySelector('#density [data-density="wall"]').click();
   assert.doesNotMatch(doc.querySelector('#grid .tile[data-id="2"]').getAttribute("title") || "", /Secret/, "the wall's tooltips");
   // H turns it on, never off; the pill turns it off
@@ -7154,6 +7157,9 @@ test("mapBackendPayload rejects error rows and half-empty payloads", () => {
 
 
 // let/const bindings are not on window in classic scripts — poke them via runScript.
+// Since 2.33 an import with saved passwords into a vault with no master password asks
+// for one first. Tests about what an import reads answer yes with this.
+function masterYes(win) { win.ask = async o => o && o.fields ? o.fields.map(() => "test-master-1") : "ok"; }
 function appGet(win, expr) {
   runScript(win, "window.__appGet=(" + expr + ");");
   return win.__appGet;
@@ -7304,8 +7310,22 @@ test("compare is a versus screen: one row per fact, the better win rate lit", ()
   assert.equal(sides[0].querySelector(".cmp-rk").textContent, "Gold II");
   assert.equal(sides[1].querySelector(".cmp-lp").textContent, "5 LP");
   const rows = [...body.querySelectorAll(".cmp-row")];
+  // no Peak either: with one reading each, the best rank seen is the rank they have now
+  // (it read "Peak Gold II" beside a card saying Gold II)
   assert.deepEqual(rows.map(r => r.querySelector(".k").textContent),
-    ["Record", "Win rate", "Peak", "Level"], "WR trend and Last login: neither has one");
+    ["Record", "Win rate", "Level"], "WR trend, Last login and Peak: neither has one");
+  // a peak above the rank now is one, as on the card
+  const D = 864e5, now = Date.now();
+  const w2 = bootApp([
+    { id: "p1", region: "EUW", gameName: "Fell", tagLine: "A", status: "active",
+      stats: { found: true, tier: "GOLD", division: "II", lp: 20, wins: 10, losses: 8, updatedAt: now },
+      history: [{ t: now - 3 * D, tier: "PLATINUM", division: "IV", lp: 30 }, { t: now, tier: "GOLD", division: "II", lp: 20 }], tags: [] },
+    { id: "p2", region: "EUW", gameName: "Same", tagLine: "B", status: "active",
+      stats: { found: true, tier: "GOLD", division: "I", lp: 40, wins: 5, losses: 5, updatedAt: now }, history: [], tags: [] },
+  ]);
+  w2.startCompare("p1"); w2.startCompare("p2");
+  const peak = [...w2.document.querySelectorAll("#cmpBody .cmp-row")].find(r => r.querySelector(".k").textContent === "Peak");
+  assert.deepEqual([peak.children[0].textContent, peak.children[2].textContent], ["Platinum IV · 30 LP", ""], "the one that fell, and a blank for the one at its best");
   const wr = rows[1].children;
   assert.equal(wr[0].textContent, "56%");
   assert.equal(wr[2].textContent, "67%");
@@ -10112,6 +10132,9 @@ test("an encrypted backup with no master password gets a password of its own, an
   $2("askF0").value = "wrong"; $2("askOk").click();
   await until(() => /didn't open it/.test($2("askBody").textContent), "a wrong password to be said");
   $2("askF0").value = "backup-pw"; $2("askOk").click();
+  // a fresh vault, a backup with logins: locked with the same password before they're written
+  await until(() => $2("askTitle").textContent === "Lock this vault with the same password?", "the vault to be locked first");
+  $2("askOk").click();
   await until(() => d2.querySelectorAll(".card").length === 1, "the account to come back");
   assert.equal(appGet(win2, "accounts[0].password"), "Zt7#q!Lm2pWx", "logins and all");
 });
@@ -11240,7 +11263,7 @@ test("Compare says Last login, as the card does, and leaves what it doesn't know
   assert.deepEqual(rows["Record"], ["10W 8L", "4W"], "the half of a record that is known, no dash for the rest");
   assert.deepEqual(rows["Win rate"], ["56%", ""]);
   assert.deepEqual(rows["Level"], ["40", ""]);
-  assert.deepEqual(rows["Peak"], ["Gold II · 20 LP", ""]);
+  assert.equal(rows["Peak"], undefined, "Gold II now and never higher: no peak to show, as on the card");
   assert.equal(rows["WR trend"], undefined, "a fact neither has is no row at all");
   assert.doesNotMatch(win.document.getElementById("cmpBody").textContent, /—|never/, "no dash, no never");
 });
@@ -11571,6 +11594,7 @@ test("a failed save stays said at the top, with Export, until a save goes throug
 // then failed on .trim(), the import said it failed, and every reload showed an empty grid
 test("numbers in a backup's text fields are read as text, on import and in a vault already stored", async () => {
   const win = bootApp();
+  masterYes(win);   // it has a password: the vault is locked first
   win.doImport(new win.Blob([JSON.stringify({ accounts: [
     { gameName: 12345, tagLine: 1111, region: "EUW", label: 7, login: 42, password: 2024, notes: true },
     { gameName: "Fine", tagLine: "EUW" },
@@ -12500,6 +12524,135 @@ test("the faint parts of the page stay readable: star outlines at 3:1, stepped-b
   assert.ok(cr(mix(tok("muted"), tok("bg"), o), tok("bg")) >= 4.5, "grey filter labels, stepped back");
   for (const t of ["muted", "faint"]) for (const bg of ["bg", "panel", "panel2", "panel3"])
     assert.ok(cr(tok(t), tok(bg)) >= 4.5, `--${t} on --${bg}: small text`);
+});
+
+// Restoring an encrypted backup into a browser with no master password wrote its logins
+// to disk in plain text, and said so only at the next visit, though the backup's own
+// password had just been typed. A file with passwords now asks for a master password
+// before anything is written; for an encrypted backup, the one that opened it.
+test("an import with saved passwords locks the vault before writing them, and one without asks nothing", async () => {
+  const acc = (id, extra) => Object.assign({ id, gameName: id, tagLine: "EUW", region: "EUW", status: "active" }, extra);
+  const plainOnDisk = w => { const r = w.localStorage.getItem("smurf-tracker"); return !!r && !JSON.parse(r).__enc; };
+  // an encrypted backup into a fresh browser: "use the same password"
+  let win = bootApp();
+  win.ask = win.__ask;
+  const $ = (w, id) => w.document.getElementById(id);
+  const envelope = await win.encryptData("backup-pw-1", [acc("withpw", { login: "me", password: "hunter2", notes: "kept" })]);
+  win.doImport(new win.File([JSON.stringify({ app: "smurf-tracker", version: 2, encrypted: true, envelope })], "b.json"));
+  await until(() => $(win, "askTitle").textContent === "This backup is encrypted" && !$(win, "askModal").classList.contains("hidden"), "the backup password");
+  $(win, "askF0").value = "backup-pw-1"; $(win, "askOk").click();
+  await until(() => $(win, "askTitle").textContent === "Lock this vault with the same password?", "the question before anything is written");
+  assert.equal(appGet(win, "accounts.length"), 0, "nothing written yet");
+  $(win, "askOk").click();
+  await until(() => appGet(win, "accounts.length") === 1, "the import");
+  assert.equal(appGet(win, "vaultPassword"), "backup-pw-1", "locked with the password that opened the backup");
+  assert.equal(appGet(win, "accounts[0].password"), "hunter2");
+  await until(() => !plainOnDisk(win), "the vault on disk to be encrypted");
+  // a plain file with a password, and the question answered no: nothing imported
+  win = bootApp();
+  win.ask = win.__ask;
+  win.doImport(new win.File([JSON.stringify({ accounts: [acc("p", { password: "x" })] })], "p.json"));
+  await until(() => $(win, "askTitle").textContent === "Choose a master password", "a master password first");
+  assert.match($(win, "askBody").textContent, /^This file holds saved passwords, so the import needs a master password first\./);
+  $(win, "askCancel").click();
+  await until(() => /Nothing imported/.test($(win, "toast").textContent), "the no to be said");
+  assert.equal(appGet(win, "accounts.length"), 0);
+  // the same from a CSV, answered yes
+  win = bootApp();
+  win.ask = win.__ask;
+  win.doImportCSV(new win.File(["gameName,tagLine,region,password\nCsvAcc,EUW,EUW,pw123\n"], "c.csv", { type: "text/csv" }));
+  await until(() => $(win, "askTitle").textContent === "Choose a master password", "a master password for the CSV too");
+  $(win, "askF0").value = "mpw12345"; $(win, "askF1").value = "mpw12345"; $(win, "askOk").click();
+  await until(() => appGet(win, "accounts.length") === 1, "the CSV import");
+  assert.equal(appGet(win, "vaultPassword"), "mpw12345");
+  // ranks only: no question at all
+  win = bootApp();
+  win.ask = win.__ask;
+  win.doImport(new win.File([JSON.stringify({ accounts: [acc("r", { notes: "no login" })] })], "r.json"));
+  await until(() => appGet(win, "accounts.length") === 1, "a rank-only import, straight in");
+  assert.equal(appGet(win, "vaultPassword"), null);
+});
+
+// "Riot ID;Region;Label;Notes", the way anyone would write it, imported nothing and said
+// "That file has no accounts in it": only this app's own export column names were read
+test("CSV import reads an ordinary spreadsheet, and says what's missing when it can't", async () => {
+  const imp = async (csv, n) => {
+    const win = bootApp();
+    masterYes(win);
+    const toasts = []; runScript(win, "window.__t = []; const _t = toast; toast = (m, a, f) => { window.__t.push([m, a || '']); _t(m, a, f); }");
+    win.doImportCSV(new win.File([csv], "x.csv", { type: "text/csv" }));
+    if (n) await until(() => appGet(win, "accounts.length") === n, "the import");
+    else await until(() => win.__t.length, "a message");
+    return win;
+  };
+  // the tester's sheet: one Riot ID column, semicolons
+  let win = await imp("Riot ID;Region;Label;Notes\nFirst One#EUW;EUW;Main;duo only\nSecond#1234;EUNE;Alt;\n", 2);
+  assert.deepEqual([...appGet(win, "accounts").map(a => [a.gameName, a.tagLine, a.region, a.label, a.notes])],
+    [["First One", "EUW", "EUW", "Main", "duo only"], ["Second", "1234", "EUNE", "Alt", ""]]);
+  // other ordinary names, in any case, and a rank in one cell
+  win = await imp("Name,Tag,Server,Username,Password,Rank\nThird,NA1,NA,me3,pw3,Gold 2\n", 1);
+  const a = appGet(win, "accounts[0]");
+  assert.deepEqual([a.gameName, a.tagLine, a.region, a.login, a.password, a.stats.tier, a.stats.division], ["Third", "NA1", "NA", "me3", "pw3", "GOLD", "II"]);
+  // Name#TAG in the name column, with no tag column
+  win = await imp("Summoner Name;Notes\nFourth#KR1;x\n", 1);
+  assert.deepEqual([appGet(win, "accounts[0].gameName"), appGet(win, "accounts[0].tagLine")], ["Fourth", "KR1"]);
+  // no Riot ID column at all: what it has, and the template
+  win = await imp("Label;Notes\nMain;x\n", 0);
+  assert.deepEqual([...win.__t[0]], ["No Riot ID column in that file. It has: Label, Notes. Use one Riot ID column (Name#TAG), or gameName and tagLine", "Get the template"]);
+  // a Riot ID column without tags
+  win = await imp("Riot ID\nNoTagHere\n", 0);
+  assert.match(win.__t[0][0], /^None of its rows has a whole Riot ID\. Write it as Name#TAG/);
+  // the template is a file Import CSV reads back
+  const t = bootApp();
+  const files = []; t.__files = files;
+  runScript(t, "downloadBlob = (b, n) => window.__files.push([b, n])");
+  t.document.getElementById("bCsvTemplate").click();
+  assert.equal(files[0][1], "smurf-tracker-template.csv");
+  const text = await new Promise(r => { const fr = new t.FileReader(); fr.onload = () => r(fr.result); fr.readAsText(files[0][0]); });
+  win = await imp(text, 1);
+  assert.deepEqual([appGet(win, "accounts[0].gameName"), appGet(win, "accounts[0].tagLine"), appGet(win, "accounts[0].login")], ["Example Name", "EUW", "my_login"]);
+  assert.deepEqual([...appGet(win, "accounts[0].tags")], ["mid", "duo"]);
+});
+
+// Moving in from a spreadsheet or another browser is the first thing many people do, and
+// Import sat in the ⋯ menu, which an empty vault's first screen doesn't show
+test("an empty vault offers Import existing accounts, which takes a backup or a CSV", () => {
+  const win = bootApp();
+  const btn = win.document.getElementById("bEmptyImport");
+  assert.ok(btn, "on the welcome, beside Add account");
+  assert.equal(btn.textContent.trim(), "Import existing accounts");
+  const acts = [...win.document.querySelectorAll(".wl-acts button")].map(b => b.id);
+  assert.deepEqual(acts, ["bEmptyAdd", "bEmptyImport", "bDemo"]);
+  const input = win.document.getElementById("fileInAny");
+  let clicked = 0; input.click = () => clicked++;
+  btn.click();
+  assert.equal(clicked, 1, "it opens the file picker");
+  assert.match(input.accept, /\.json/); assert.match(input.accept, /\.csv/);
+  // the file decides which import reads it
+  runScript(win, "window.__got = []; doImport = f => __got.push(['backup', f.name]); doImportCSV = f => __got.push(['csv', f.name])");
+  const pick = f => { Object.defineProperty(input, "files", { value: [f], configurable: true }); input.dispatchEvent(new win.Event("change")); };
+  pick(new win.File(["{}"], "smurf-backup.json")); pick(new win.File(["a;b"], "accounts.csv"));
+  assert.deepEqual([...win.__got].map(x => [...x]), [["backup", "smurf-backup.json"], ["csv", "accounts.csv"]]);
+});
+
+// Blurred text was still on the page in Streamer mode: a screen reader read it out
+test("Streamer mode leaves saved logins and Compare's Riot IDs off the page, and brings them back after", () => {
+  const acc = (id, extra) => Object.assign({ id, region: "EUW", gameName: "Hid" + id, tagLine: "T" + id, status: "active", tags: [], history: [],
+    stats: { found: true, tier: "GOLD", division: "I", lp: 1, wins: 1, losses: 1, updatedAt: Date.now() } }, extra);
+  const win = bootApp([acc("1", { label: "Main", login: "mylogin", password: "pw", email: "me@mail.gg", birthdate: "2001-02-03" }), acc("2", {})]);
+  const doc = win.document;
+  runScript(win, "setStreamer(true)");
+  doc.querySelector('.card[data-id="1"] [data-act="login"]').click();
+  const panel = () => doc.querySelector('.card[data-id="1"] .login');
+  assert.ok(panel(), "the saved login is open");
+  assert.doesNotMatch(panel().textContent, /mylogin|me@mail|2001|Feb/, "none of it on the page");
+  assert.ok(panel().querySelectorAll(".sens-off").length >= 3, "a word in its place");
+  win.startCompare("1"); win.startCompare("2");
+  assert.deepEqual([...doc.querySelectorAll("#cmpBody .cmp-id .sens-off")].map(e => e.textContent), ["Riot ID hidden", "Riot ID hidden"]);
+  assert.doesNotMatch(doc.getElementById("cmpBody").textContent, /Hid\d|T\d#/);
+  runScript(win, "closeAllPanels(); setStreamer(false)");
+  assert.match(panel().textContent, /mylogin/, "off again: the panel still open shows them as they were");
+  assert.match(doc.querySelector('.card[data-id="2"] .rid').textContent, /Hid2#T2/);
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons
@@ -13438,6 +13591,7 @@ test("frozen: the encrypted vault, current and 150 000-round, opens with its pas
 
 test("frozen: both export files and the CSV import into an empty vault", async () => {
   const plain = bootApp();
+  masterYes(plain);   // logins in it: the vault is locked before they are written
   plain.doImport(new plain.File([FIX("export-v2-plain.json")], "backup.json", { type: "application/json" }));
   await until(() => appGet(plain, "accounts.length") === 6, "the plain export");
   assert.deepEqual(fpOf(loaded(plain)), fpOf(FIXED));
@@ -13449,6 +13603,7 @@ test("frozen: both export files and the CSV import into an empty vault", async (
   assert.deepEqual(fpOf(loaded(enc)), fpOf(FIXED));
 
   const csv = bootApp();
+  masterYes(csv);
   csv.doImportCSV(new csv.File([FIX("export.csv")], "export.csv", { type: "text/csv" }));
   await until(() => appGet(csv, "accounts.length") === 6, "the CSV");
   assert.deepEqual(fpOf(loaded(csv), true), fpOf(FIXED, true), "what a CSV carries: ids, ranks, logins, notes, tags");

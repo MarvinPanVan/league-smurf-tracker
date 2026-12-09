@@ -2141,7 +2141,10 @@
   }
   .bk-acts{display:flex;flex-wrap:wrap;gap:8px}
   /* streamer mode: blurred where it stands, so the layout does not jump */
-  body.streamer :is(.sens,.login .val,.c-notes textarea),
+  /* what's shown is a placeholder now (sens() in app.js); what's still blurred is a
+     field being edited, which needs its real value */
+  .sens-off{color:var(--muted);font-style:italic}
+  body.streamer :is(.sens,.c-notes textarea),
   body.streamer :is(#fName,#fTag,#fLogin,#fPass,#fEmail,#fNotes,#fCreated,#fBirth,#baList,.nf-sens){filter:blur(7px);user-select:none}
   .streamer-pill{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:var(--r-sm);font-size:calc(12px*var(--ts));font-weight:600;
     color:#ffb4b4;border:1px solid #ff6b6b66;background:#ff6b6b17;box-shadow:none}
