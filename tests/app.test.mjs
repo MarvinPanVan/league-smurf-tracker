@@ -396,12 +396,10 @@ test("CSV export -> import round-trips a formula-looking password unchanged", as
   const csv = [cols.join(","), row.map(win.csvCell).join(",")].join("\r\n");
 
   const file = new win.File([csv], "rt.csv", { type: "text/csv" });
+  masterYes(win);   // a password in it: the vault is locked first, so read it from the vault
   win.doImportCSV(file);
-  await until(() => win.localStorage.getItem("smurf-tracker"), "the CSV import to be written");
-
-  const stored = JSON.parse(win.localStorage.getItem("smurf-tracker"));
-  assert.equal(stored.length, 1);
-  assert.equal(stored[0].password, nasty, "password must survive the escape/un-escape round trip byte-for-byte");
+  await until(() => appGet(win, "accounts.length") === 1, "the CSV import");
+  assert.equal(appGet(win, "accounts[0].password"), nasty, "password must survive the escape/un-escape round trip byte-for-byte");
 });
 
 test("a third-party CSV whose password starts with an apostrophe is left untouched", async () => {
@@ -409,11 +407,10 @@ test("a third-party CSV whose password starts with an apostrophe is left untouch
   // No "favorite"/"lastUpdated" columns => not one of our exports => no un-escaping
   const csv = "gameName,tagLine,region,password\r\nForeign,1234,EUW,'quoted";
   const file = new win.File([csv], "foreign.csv", { type: "text/csv" });
+  masterYes(win);
   win.doImportCSV(file);
-  await until(() => win.localStorage.getItem("smurf-tracker"), "the CSV import to be written");
-
-  const stored = JSON.parse(win.localStorage.getItem("smurf-tracker"));
-  assert.equal(stored[0].password, "'quoted");
+  await until(() => appGet(win, "accounts.length") === 1, "the CSV import");
+  assert.equal(appGet(win, "accounts[0].password"), "'quoted");
 });
 
 test("safeIconUrl only lets https URLs through", () => {
@@ -543,6 +540,7 @@ test("CSV import adds accounts from a well-formed export-shaped file", async () 
   const csv = "label,gameName,tagLine,region,status,tier,division,lp,wins,losses,level,login,password,email,tags,notes,favorite,lastUpdated\n"
     + "Test,CSV Import,4242,EUW,active,GOLD,II,50,10,5,100,user1,pass1,a@b.com,tag1|tag2,notes here,yes,";
   const file = new win.File([csv], "test.csv", { type: "text/csv" });
+  masterYes(win);
   win.doImportCSV(file);
   await until(() => win.document.querySelectorAll(".card").length === 1, "the imported account to render");
   assert.match(win.document.getElementById("grid").textContent, /CSV Import/);
@@ -7154,6 +7152,9 @@ test("mapBackendPayload rejects error rows and half-empty payloads", () => {
 
 
 // let/const bindings are not on window in classic scripts — poke them via runScript.
+// Since 2.33 an import with saved passwords into a vault with no master password asks
+// for one first. Tests about what an import reads answer yes with this.
+function masterYes(win) { win.ask = async o => o && o.fields ? o.fields.map(() => "test-master-1") : "ok"; }
 function appGet(win, expr) {
   runScript(win, "window.__appGet=(" + expr + ");");
   return win.__appGet;
@@ -10112,6 +10113,9 @@ test("an encrypted backup with no master password gets a password of its own, an
   $2("askF0").value = "wrong"; $2("askOk").click();
   await until(() => /didn't open it/.test($2("askBody").textContent), "a wrong password to be said");
   $2("askF0").value = "backup-pw"; $2("askOk").click();
+  // a fresh vault, a backup with logins: locked with the same password before they're written
+  await until(() => $2("askTitle").textContent === "Lock this vault with the same password?", "the vault to be locked first");
+  $2("askOk").click();
   await until(() => d2.querySelectorAll(".card").length === 1, "the account to come back");
   assert.equal(appGet(win2, "accounts[0].password"), "Zt7#q!Lm2pWx", "logins and all");
 });
@@ -11571,6 +11575,7 @@ test("a failed save stays said at the top, with Export, until a save goes throug
 // then failed on .trim(), the import said it failed, and every reload showed an empty grid
 test("numbers in a backup's text fields are read as text, on import and in a vault already stored", async () => {
   const win = bootApp();
+  masterYes(win);   // it has a password: the vault is locked first
   win.doImport(new win.Blob([JSON.stringify({ accounts: [
     { gameName: 12345, tagLine: 1111, region: "EUW", label: 7, login: 42, password: 2024, notes: true },
     { gameName: "Fine", tagLine: "EUW" },
@@ -12500,6 +12505,53 @@ test("the faint parts of the page stay readable: star outlines at 3:1, stepped-b
   assert.ok(cr(mix(tok("muted"), tok("bg"), o), tok("bg")) >= 4.5, "grey filter labels, stepped back");
   for (const t of ["muted", "faint"]) for (const bg of ["bg", "panel", "panel2", "panel3"])
     assert.ok(cr(tok(t), tok(bg)) >= 4.5, `--${t} on --${bg}: small text`);
+});
+
+// Restoring an encrypted backup into a browser with no master password wrote its logins
+// to disk in plain text, and said so only at the next visit, though the backup's own
+// password had just been typed. A file with passwords now asks for a master password
+// before anything is written; for an encrypted backup, the one that opened it.
+test("an import with saved passwords locks the vault before writing them, and one without asks nothing", async () => {
+  const acc = (id, extra) => Object.assign({ id, gameName: id, tagLine: "EUW", region: "EUW", status: "active" }, extra);
+  const plainOnDisk = w => { const r = w.localStorage.getItem("smurf-tracker"); return !!r && !JSON.parse(r).__enc; };
+  // an encrypted backup into a fresh browser: "use the same password"
+  let win = bootApp();
+  win.ask = win.__ask;
+  const $ = (w, id) => w.document.getElementById(id);
+  const envelope = await win.encryptData("backup-pw-1", [acc("withpw", { login: "me", password: "hunter2", notes: "kept" })]);
+  win.doImport(new win.File([JSON.stringify({ app: "smurf-tracker", version: 2, encrypted: true, envelope })], "b.json"));
+  await until(() => $(win, "askTitle").textContent === "This backup is encrypted" && !$(win, "askModal").classList.contains("hidden"), "the backup password");
+  $(win, "askF0").value = "backup-pw-1"; $(win, "askOk").click();
+  await until(() => $(win, "askTitle").textContent === "Lock this vault with the same password?", "the question before anything is written");
+  assert.equal(appGet(win, "accounts.length"), 0, "nothing written yet");
+  $(win, "askOk").click();
+  await until(() => appGet(win, "accounts.length") === 1, "the import");
+  assert.equal(appGet(win, "vaultPassword"), "backup-pw-1", "locked with the password that opened the backup");
+  assert.equal(appGet(win, "accounts[0].password"), "hunter2");
+  await until(() => !plainOnDisk(win), "the vault on disk to be encrypted");
+  // a plain file with a password, and the question answered no: nothing imported
+  win = bootApp();
+  win.ask = win.__ask;
+  win.doImport(new win.File([JSON.stringify({ accounts: [acc("p", { password: "x" })] })], "p.json"));
+  await until(() => $(win, "askTitle").textContent === "Choose a master password", "a master password first");
+  assert.match($(win, "askBody").textContent, /^This file holds saved passwords, so the import needs a master password first\./);
+  $(win, "askCancel").click();
+  await until(() => /Nothing imported/.test($(win, "toast").textContent), "the no to be said");
+  assert.equal(appGet(win, "accounts.length"), 0);
+  // the same from a CSV, answered yes
+  win = bootApp();
+  win.ask = win.__ask;
+  win.doImportCSV(new win.File(["gameName,tagLine,region,password\nCsvAcc,EUW,EUW,pw123\n"], "c.csv", { type: "text/csv" }));
+  await until(() => $(win, "askTitle").textContent === "Choose a master password", "a master password for the CSV too");
+  $(win, "askF0").value = "mpw12345"; $(win, "askF1").value = "mpw12345"; $(win, "askOk").click();
+  await until(() => appGet(win, "accounts.length") === 1, "the CSV import");
+  assert.equal(appGet(win, "vaultPassword"), "mpw12345");
+  // ranks only: no question at all
+  win = bootApp();
+  win.ask = win.__ask;
+  win.doImport(new win.File([JSON.stringify({ accounts: [acc("r", { notes: "no login" })] })], "r.json"));
+  await until(() => appGet(win, "accounts.length") === 1, "a rank-only import, straight in");
+  assert.equal(appGet(win, "vaultPassword"), null);
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons
@@ -13438,6 +13490,7 @@ test("frozen: the encrypted vault, current and 150 000-round, opens with its pas
 
 test("frozen: both export files and the CSV import into an empty vault", async () => {
   const plain = bootApp();
+  masterYes(plain);   // logins in it: the vault is locked before they are written
   plain.doImport(new plain.File([FIX("export-v2-plain.json")], "backup.json", { type: "application/json" }));
   await until(() => appGet(plain, "accounts.length") === 6, "the plain export");
   assert.deepEqual(fpOf(loaded(plain)), fpOf(FIXED));
@@ -13449,6 +13502,7 @@ test("frozen: both export files and the CSV import into an empty vault", async (
   assert.deepEqual(fpOf(loaded(enc)), fpOf(FIXED));
 
   const csv = bootApp();
+  masterYes(csv);
   csv.doImportCSV(new csv.File([FIX("export.csv")], "export.csv", { type: "text/csv" }));
   await until(() => appGet(csv, "accounts.length") === 6, "the CSV");
   assert.deepEqual(fpOf(loaded(csv), true), fpOf(FIXED, true), "what a CSV carries: ids, ranks, logins, notes, tags");

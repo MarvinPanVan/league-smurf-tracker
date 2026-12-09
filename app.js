@@ -7007,12 +7007,31 @@ function renderPassNote(){
    master password, asked for right here; the account saves once it is set. A vault
    saved before this, or a backup imported, still loads with its passwords as they
    are (the lock prompt keeps asking about those). */
-function askMasterForPassword(){
+function askMasterForPassword(o){
+  o=o||{};
   return ask({title:"Choose a master password",
-    body:"Passwords are kept encrypted, and this unlocks them when you open the app. Face ID, a fingerprint or Windows Hello can stand in for it once set up in Settings › Security. It can't be recovered if lost.",
+    body:(o.lead||"")+"Passwords are kept encrypted, and this unlocks them when you open the app. Face ID, a fingerprint or Windows Hello can stand in for it once set up in Settings › Security. It can't be recovered if lost.",
     fields:[{label:"Master password",type:"password",ac:"new-password"},{label:"The same again",type:"password",ac:"new-password"}],
-    check:v=>v[0].length<4?"At least 4 characters":v[0]!==v[1]?"The two passwords don't match":"",ok:"Set it and save"})
+    check:v=>v[0].length<4?"At least 4 characters":v[0]!==v[1]?"The two passwords don't match":"",ok:o.ok||"Set it and save"})
     .then(v=>v?setVaultPassword(v[0]):false);
+}
+/* The same rule for what comes in from a file. Restoring an encrypted backup into a
+   browser with no master password wrote its logins to disk in plain text, and said
+   so only at the next visit, though the backup's own password had just been typed.
+   Before anything with a saved password is written, the vault gets a master
+   password: for an encrypted backup, the one that opened it (one password to
+   remember), or another one; for a plain file, one chosen now. Saying no imports
+   nothing. A file with no passwords in it asks nothing. */
+async function protectImport(incoming,backupPw){
+  if(vaultPassword||!incoming.some(a=>a&&a.password))return true;
+  if(backupPw){
+    const v=await ask({title:"Lock this vault with the same password?",
+      body:"This backup holds saved passwords, and this browser has no master password yet. Locking the vault with the password you just typed keeps them encrypted here too, and it unlocks the app from now on.",
+      ok:"Use the same password",alt:"Choose another",cancel:"Cancel the import"});
+    if(v==="ok")return setVaultPassword(backupPw);
+    if(v!=="alt")return false;
+  }
+  return askMasterForPassword({lead:"This file holds saved passwords, so the import needs a master password first. ",ok:"Set it and import"});
 }
 function closeForm(){$("form").classList.add("hidden");editingId=null}
 /* Only "Set a master password" asked before dropping what the form held. Escape,
@@ -7682,7 +7701,7 @@ function doImport(file){
   rd.onload=async()=>{
     try{
       const p=JSON.parse(rd.result);
-      let list=null;
+      let list=null, backupPw=null;
       // Encrypted export: {encrypted:true,envelope:{__enc,…}} — or a bare envelope.
       const envelope=(p&&p.envelope&&p.envelope.__enc)?p.envelope
         :(p&&p.__enc)?p:null;
@@ -7694,7 +7713,7 @@ function doImport(file){
             body:tries?"That password didn't open it. Try again.":"Type the password it was exported with.",
             fields:[{label:"Backup password",type:"password",ac:"current-password"}],check:v=>v[0]?"":"Type the password",ok:"Open"});
           if(!v)return;
-          try{list=await decryptData(v[0],envelope)}catch(e){list=null}
+          try{list=await decryptData(v[0],envelope);backupPw=v[0]}catch(e){list=null}
         }
       }else{
         list=Array.isArray(p)?p:p.accounts;
@@ -7721,9 +7740,10 @@ function doImport(file){
       const how=accounts.length>0?await askMergeOrReplace("backup",cleaned.length):"replace";
       if(!how)return;
       const merge=how==="merge";
+      const seen=new Set(accounts.map(key));
+      const add=cleaned.filter(a=>!seen.has(key(a)));
+      if(!await protectImport(merge?add:cleaned,backupPw)){toast("Nothing imported");return}
       if(merge){
-        const seen=new Set(accounts.map(key));
-        const add=cleaned.filter(a=>!seen.has(key(a)));
         accounts=accounts.concat(add);
         if(!await saveDB()){toast("Import saved in memory but could not write to storage");render();return}
         render();
@@ -7832,9 +7852,10 @@ function doImportCSV(file){
       const how=accounts.length>0?await askMergeOrReplace("file",list.length):"replace";
       if(!how)return;
       const merge=how==="merge";
+      const seen=new Set(accounts.map(key));
+      const add=list.filter(a=>!seen.has(key(a)));
+      if(!await protectImport(merge?add:list,null)){toast("Nothing imported");return}
       if(merge){
-        const seen=new Set(accounts.map(key));
-        const add=list.filter(a=>!seen.has(key(a)));
         accounts=accounts.concat(add);
         if(!await saveDB()){toast("Import saved in memory but could not write to storage");render();return}
         render();
