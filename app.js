@@ -7810,6 +7810,42 @@ function csvNoteInfo(header,get){
   }
   return normInfo(out);
 }
+/* A spreadsheet of accounts read only if its columns had this app's export names:
+   "Riot ID;Region;Label;Notes", the way anyone would write it, imported nothing and
+   said "That file has no accounts in it". Columns are found by the names people use
+   (any case, spaces and punctuation ignored), and one Riot ID column written as
+   Name#TAG stands in for a name and a tag. */
+const CSV_COLS={
+  riotId:["riotid","riotidtag","nametag","name#tag","account","accountname"],
+  gameName:["gamename","name","riotname","summonername","summoner","ign","ingamename"],
+  tagLine:["tagline","tag","riottag","hashtag"],
+  region:["region","server","shard","platform"],
+  label:["label","nickname","nick","alias"],
+  login:["login","username","user","loginname","accountlogin"],
+  password:["password","pass","pw","pwd"],
+  email:["email","mail","emailaddress"],
+  notes:["notes","note","comment","comments"],
+  status:["status"],tier:["tier","rank"],division:["division","div"],lp:["lp","leaguepoints"],
+  wins:["wins","win","w"],losses:["losses","loss","l"],level:["level","lvl","summonerlevel"],
+  createdOn:["createdon","created"],birthdate:["birthdate","dateofbirth","dob","birthday"],
+  tags:["tags"],favorite:["favorite","fav"],lastUpdated:["lastupdated"],
+};
+const csvKey=h=>String(h||"").toLowerCase().replace(/[^a-z0-9#]/g,"");
+function csvColumns(header){
+  const at={}, keys=header.map(csvKey);
+  for(const[k,names]of Object.entries(CSV_COLS)){
+    const i=keys.findIndex(h=>names.includes(h));
+    if(i>=0)at[k]=i;
+  }
+  return at;
+}
+// One row of names, one example under it: what Import CSV reads without asking
+function downloadCsvTemplate(){
+  const csv="\uFEFF"+["Riot ID,Region,Label,Username,Password,Email,Notes,Tags",
+    "Example Name#EUW,EUW,Main account,my_login,,me@example.com,Anything you like,mid|duo"].join("\r\n")+"\r\n";
+  downloadBlob(new Blob([csv],{type:"text/csv"}),"smurf-tracker-template.csv");
+  toast("Template downloaded. Fill it in, then Import CSV");
+}
 function doImportCSV(file){
   if(vaultLocked()){toast("Unlock the vault before importing");return}
   if(previewMode){previewMode=false;accounts=[]}
@@ -7823,21 +7859,33 @@ function doImportCSV(file){
       // Only un-escape the apostrophe csvCell() adds when this is one of our own exports —
       // a third-party CSV whose password genuinely starts with ' must come through untouched.
       const ownExport=header.includes("gameName")&&header.includes("favorite")&&header.includes("lastUpdated");
+      const at=csvColumns(header);
+      // no way to tell which account a row is: say so, and what the file has instead
+      if(at.riotId==null&&at.gameName==null){
+        toast("No Riot ID column in that file. It has: "+header.filter(Boolean).slice(0,8).join(", ")+". Use one Riot ID column (Name#TAG), or gameName and tagLine","Get the template",downloadCsvTemplate);
+        return;
+      }
       const key=a=>(a.gameName+"#"+a.tagLine+"@"+a.region).toLowerCase();
       const fileSeen=new Set();
       const list=rows.slice(1).map(r=>{
         const get=name=>{
-          const i=header.indexOf(name);
+          // the export's own names first (its extra note columns are read by name below)
+          const i=header.indexOf(name)>=0?header.indexOf(name):at[name]!=null?at[name]:-1;
           const v=i>=0?(r[i]||""):"";
           return ownExport&&v.startsWith("'")?v.slice(1):v;
         };
-        const gameName=get("gameName"),tagLine=get("tagLine");
+        let gameName=get("gameName").trim(),tagLine=get("tagLine").trim().replace(/^#/,"");
+        // "Name#TAG" in a Riot ID column, or in the name column with no tag column
+        const rid=(at.riotId!=null?get("riotId"):!tagLine?gameName:"").trim(), h=rid.lastIndexOf("#");
+        if(h>0&&!tagLine){gameName=rid.slice(0,h).trim();tagLine=rid.slice(h+1).trim()}
         if(!gameName||!tagLine)return null;
         /* As typed in a spreadsheet: "gold", "Gold 2", "ii". A division of "2" was
            stored as written, read by the chart as IV and shown as "Gold 2". */
         // a tier the app knows, or none: "Plat" or "Gold-ish" became a rank nothing could chart
-        const t0=get("tier").trim().toUpperCase(), tier=TIER_ORDER.includes(t0)||t0==="UNRANKED"?t0:"";
-        const dv=get("division").trim().toUpperCase(), div={"1":"I","2":"II","3":"III","4":"IV"}[dv]||(dv in DIV_ORDER?dv:null);
+        // and a rank in one cell, as a sheet writes it: "Gold 2", "Platinum IV"
+        const rk=/^([a-z]+)\s+([1-4]|iv|iii|ii|i)$/i.exec(get("tier").trim());
+        const t0=(rk?rk[1]:get("tier")).trim().toUpperCase(), tier=TIER_ORDER.includes(t0)||t0==="UNRANKED"?t0:"";
+        const dv=(rk?rk[2]:get("division")).trim().toUpperCase(), div={"1":"I","2":"II","3":"III","4":"IV"}[dv]||(dv in DIV_ORDER?dv:null);
         return sanitizeAccount({
           id:uid(),tags:get("tags")?get("tags").split("|").filter(Boolean):[],history:[],
           label:get("label"),region:normRegion(get("region")),gameName,tagLine,status:normStatus(get("status")),
@@ -7848,7 +7896,7 @@ function doImportCSV(file){
         });
       }).filter(Boolean)
         .filter(a=>{const k=key(a);if(fileSeen.has(k))return false;fileSeen.add(k);return true});
-      if(!list.length){toast("That file has no accounts in it");return}
+      if(!list.length){toast("None of its rows has a whole Riot ID. Write it as Name#TAG, or the name and the tag in two columns","Get the template",downloadCsvTemplate);return}
       const how=accounts.length>0?await askMergeOrReplace("file",list.length):"replace";
       if(!how)return;
       const merge=how==="merge";
@@ -8672,6 +8720,7 @@ $("bDeleteAll").addEventListener("click",async()=>{
 $("bExitPreview").addEventListener("click",()=>{previewMode=false;accounts=[];render()});
 $("fileIn").addEventListener("change",e=>{if(e.target.files[0])doImport(e.target.files[0]);e.target.value=""});
 $("bImportCsv").addEventListener("click",()=>$("fileInCsv").click());
+$("bCsvTemplate").addEventListener("click",downloadCsvTemplate);
 $("fileInCsv").addEventListener("change",e=>{if(e.target.files[0])doImportCSV(e.target.files[0]);e.target.value=""});
 $("bBulkAdd").addEventListener("click",()=>{
   closeAllPanels();

@@ -12554,6 +12554,47 @@ test("an import with saved passwords locks the vault before writing them, and on
   assert.equal(appGet(win, "vaultPassword"), null);
 });
 
+// "Riot ID;Region;Label;Notes", the way anyone would write it, imported nothing and said
+// "That file has no accounts in it": only this app's own export column names were read
+test("CSV import reads an ordinary spreadsheet, and says what's missing when it can't", async () => {
+  const imp = async (csv, n) => {
+    const win = bootApp();
+    masterYes(win);
+    const toasts = []; runScript(win, "window.__t = []; const _t = toast; toast = (m, a, f) => { window.__t.push([m, a || '']); _t(m, a, f); }");
+    win.doImportCSV(new win.File([csv], "x.csv", { type: "text/csv" }));
+    if (n) await until(() => appGet(win, "accounts.length") === n, "the import");
+    else await until(() => win.__t.length, "a message");
+    return win;
+  };
+  // the tester's sheet: one Riot ID column, semicolons
+  let win = await imp("Riot ID;Region;Label;Notes\nFirst One#EUW;EUW;Main;duo only\nSecond#1234;EUNE;Alt;\n", 2);
+  assert.deepEqual([...appGet(win, "accounts").map(a => [a.gameName, a.tagLine, a.region, a.label, a.notes])],
+    [["First One", "EUW", "EUW", "Main", "duo only"], ["Second", "1234", "EUNE", "Alt", ""]]);
+  // other ordinary names, in any case, and a rank in one cell
+  win = await imp("Name,Tag,Server,Username,Password,Rank\nThird,NA1,NA,me3,pw3,Gold 2\n", 1);
+  const a = appGet(win, "accounts[0]");
+  assert.deepEqual([a.gameName, a.tagLine, a.region, a.login, a.password, a.stats.tier, a.stats.division], ["Third", "NA1", "NA", "me3", "pw3", "GOLD", "II"]);
+  // Name#TAG in the name column, with no tag column
+  win = await imp("Summoner Name;Notes\nFourth#KR1;x\n", 1);
+  assert.deepEqual([appGet(win, "accounts[0].gameName"), appGet(win, "accounts[0].tagLine")], ["Fourth", "KR1"]);
+  // no Riot ID column at all: what it has, and the template
+  win = await imp("Label;Notes\nMain;x\n", 0);
+  assert.deepEqual([...win.__t[0]], ["No Riot ID column in that file. It has: Label, Notes. Use one Riot ID column (Name#TAG), or gameName and tagLine", "Get the template"]);
+  // a Riot ID column without tags
+  win = await imp("Riot ID\nNoTagHere\n", 0);
+  assert.match(win.__t[0][0], /^None of its rows has a whole Riot ID\. Write it as Name#TAG/);
+  // the template is a file Import CSV reads back
+  const t = bootApp();
+  const files = []; t.__files = files;
+  runScript(t, "downloadBlob = (b, n) => window.__files.push([b, n])");
+  t.document.getElementById("bCsvTemplate").click();
+  assert.equal(files[0][1], "smurf-tracker-template.csv");
+  const text = await new Promise(r => { const fr = new t.FileReader(); fr.onload = () => r(fr.result); fr.readAsText(files[0][0]); });
+  win = await imp(text, 1);
+  assert.deepEqual([appGet(win, "accounts[0].gameName"), appGet(win, "accounts[0].tagLine"), appGet(win, "accounts[0].login")], ["Example Name", "EUW", "my_login"]);
+  assert.deepEqual([...appGet(win, "accounts[0].tags")], ["mid", "duo"]);
+});
+
 // The header carried two names and a slogan badge beside the rank emblems and buttons
 test("the header has one name, the wordmark, and no slogan badge", () => {
   const win = bootApp();
