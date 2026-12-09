@@ -12595,6 +12595,27 @@ test("CSV import reads an ordinary spreadsheet, and says what's missing when it 
   assert.deepEqual([...appGet(win, "accounts[0].tags")], ["mid", "duo"]);
 });
 
+// Moving in from a spreadsheet or another browser is the first thing many people do, and
+// Import sat in the ⋯ menu, which an empty vault's first screen doesn't show
+test("an empty vault offers Import existing accounts, which takes a backup or a CSV", () => {
+  const win = bootApp();
+  const btn = win.document.getElementById("bEmptyImport");
+  assert.ok(btn, "on the welcome, beside Add account");
+  assert.equal(btn.textContent.trim(), "Import existing accounts");
+  const acts = [...win.document.querySelectorAll(".wl-acts button")].map(b => b.id);
+  assert.deepEqual(acts, ["bEmptyAdd", "bEmptyImport", "bDemo"]);
+  const input = win.document.getElementById("fileInAny");
+  let clicked = 0; input.click = () => clicked++;
+  btn.click();
+  assert.equal(clicked, 1, "it opens the file picker");
+  assert.match(input.accept, /\.json/); assert.match(input.accept, /\.csv/);
+  // the file decides which import reads it
+  runScript(win, "window.__got = []; doImport = f => __got.push(['backup', f.name]); doImportCSV = f => __got.push(['csv', f.name])");
+  const pick = f => { Object.defineProperty(input, "files", { value: [f], configurable: true }); input.dispatchEvent(new win.Event("change")); };
+  pick(new win.File(["{}"], "smurf-backup.json")); pick(new win.File(["a;b"], "accounts.csv"));
+  assert.deepEqual([...win.__got].map(x => [...x]), [["backup", "smurf-backup.json"], ["csv", "accounts.csv"]]);
+});
+
 // The header carried two names and a slogan badge beside the rank emblems and buttons
 test("the header has one name, the wordmark, and no slogan badge", () => {
   const win = bootApp();

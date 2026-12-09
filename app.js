@@ -6563,7 +6563,9 @@ function renderGrid(){
       +`<ol class="wl-steps"><li><span class="wl-n">1</span><b>Add an account</b><span>Its Riot ID and region. The login is optional.</span></li>`
       +`<li><span class="wl-n">2</span><b>Check its rank</b><span>Free and automatic, read from op.gg. No key needed.</span></li>`
       +`<li><span class="wl-n">3</span><b>Log in fast</b><span>Copy username, then Copy password: one click each, on the card.</span></li></ol>`
-      +`<div class="wl-acts"><button id="bEmptyAdd" class="b-fill">+ Add account</button><button id="bDemo">${icon("eye")} Preview with example data</button></div>`
+      /* Moving in from a spreadsheet or another browser is the first thing many people
+         do, and Import sat in the ⋯ menu, which an empty vault's first screen hides */
+      +`<div class="wl-acts"><button id="bEmptyAdd" class="b-fill">+ Add account</button><button id="bEmptyImport">${icon("upload")} Import existing accounts</button><button id="bDemo">${icon("eye")} Preview with example data</button></div>`
       +`<p class="wl-note">${icon("lock")}<span>Logins, passwords and notes stay in this browser. A rank check sends only the Riot ID to op.gg, through a public proxy. Clearing the browser's data clears the vault too, so keep a backup.</span></p></div></div>`);
   }else if(list.length===0){
     /* The zero-accounts state offers Add account and the demo; this one used to
@@ -8721,6 +8723,16 @@ $("bExitPreview").addEventListener("click",()=>{previewMode=false;accounts=[];re
 $("fileIn").addEventListener("change",e=>{if(e.target.files[0])doImport(e.target.files[0]);e.target.value=""});
 $("bImportCsv").addEventListener("click",()=>$("fileInCsv").click());
 $("bCsvTemplate").addEventListener("click",downloadCsvTemplate);
+// a backup or a spreadsheet, whichever it is: a JSON file is a backup, anything else a CSV
+$("fileInAny").addEventListener("change",e=>{
+  const f=e.target.files[0];e.target.value="";if(!f)return;
+  if(/\.json$/i.test(f.name))return doImport(f);
+  if(/\.(csv|tsv|txt)$/i.test(f.name))return doImportCSV(f);
+  const rd=new FileReader();
+  rd.onload=()=>{let json=false;try{JSON.parse(rd.result);json=true}catch(x){}json?doImport(f):doImportCSV(f)};
+  rd.onerror=()=>toast("Couldn't read that file");
+  rd.readAsText(f);
+});
 $("fileInCsv").addEventListener("change",e=>{if(e.target.files[0])doImportCSV(e.target.files[0]);e.target.value=""});
 $("bBulkAdd").addEventListener("click",()=>{
   closeAllPanels();
@@ -9397,6 +9409,7 @@ function clearFilters(){
 async function onCardClick(e){
   // closest(), not target.id: a click on the button's icon lands on the svg
   if(e.target.closest("#bDemo")){loadDemo();return}
+  if(e.target.closest("#bEmptyImport")){$("fileInAny").click();return}
   if(e.target.closest("#bEmptyAdd")){$("bAdd").click();return}
   if(e.target.closest("#bClearFilters")){clearFilters();return}
   const btn=e.target.closest("[data-act]");if(!btn)return;
