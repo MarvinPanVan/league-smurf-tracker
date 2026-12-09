@@ -2188,13 +2188,13 @@ function loginButtonsHTML(a,open){
    card and in an opened list row. */
 function loginPanelHTML(a,rev){
   return `<div class="login${rev||""}">
-      <div class="lrow"><span class="val ${a.login?"":"none"}">${a.login?esc(a.login):"no username saved"}</span><span class="lbtns">${a.login?`<button data-act="copylogin">Copy</button>`:""}</span></div>
-      <div class="lrow"><span class="val mono ${a.password?"":"none"}" style="font-family:${a.password?"":"inherit"}">${a.password?(shownPw.has(a.id)?esc(a.password):"••••••••••"):"no password saved"}</span><span class="lbtns">${a.password?`<button data-act="togglepw">${shownPw.has(a.id)?"Hide":"Show"}</button><button data-act="copypw">Copy</button>`:""}</span></div>
+      <div class="lrow"><span class="val ${a.login?"":"none"}">${a.login?sens(esc(a.login)):"no username saved"}</span><span class="lbtns">${a.login?`<button data-act="copylogin">Copy</button>`:""}</span></div>
+      <div class="lrow"><span class="val mono ${a.password?"":"none"}" style="font-family:${a.password?"":"inherit"}">${a.password?(shownPw.has(a.id)?sens(esc(a.password)):"••••••••••"):"no password saved"}</span><span class="lbtns">${a.password?`<button data-act="togglepw">${shownPw.has(a.id)?"Hide":"Show"}</button><button data-act="copypw">Copy</button>`:""}</span></div>
       ${pwWarnHTML(a)}
-      ${a.email?`<div class="lrow"><span class="val">${esc(a.email)}</span><span class="lbtns"><button data-act="copymail">Copy</button></span></div>`:""}
+      ${a.email?`<div class="lrow"><span class="val">${sens(esc(a.email))}</span><span class="lbtns"><button data-act="copymail">Copy</button></span></div>`:""}
       <!-- The two facts Riot asks for when an account has to be recovered, which is
            exactly the moment you are looking at this panel. -->
-      ${a.birthdate?`<div class="lrow"><span class="val"><span class="lk">Date of birth</span>${esc(fmtDate(a.birthdate))}</span><span class="lbtns"><button data-act="copybirth">Copy</button></span></div>`:""}
+      ${a.birthdate?`<div class="lrow"><span class="val"><span class="lk">Date of birth</span>${sens(esc(fmtDate(a.birthdate)))}</span><span class="lbtns"><button data-act="copybirth">Copy</button></span></div>`:""}
       ${a.createdOn?`<div class="lrow"><span class="val"><span class="lk">Created</span>${esc(fmtDate(a.createdOn))}<em class="lage">${esc(ageFrom(a.createdOn))}</em></span></div>`:""}
     </div>`;
 }
@@ -3798,7 +3798,7 @@ function renderCompare(){
     return `<div class="cmp-side">
       <span class="cmp-pic"><b aria-hidden="true">${esc(initial)}</b>${url?`<img src="${esc(url)}" alt="" loading="lazy" data-ico>`:""}</span>
       <div class="cmp-nm" title="${esc(plainName(acc))}">${nameOf(acc)}</div>
-      <div class="cmp-id">${sens(esc(acc.gameName)+"#"+esc(acc.tagLine))} · ${esc(acc.region)}</div>
+      <div class="cmp-id">${sens(esc(acc.gameName)+"#"+esc(acc.tagLine),"Riot ID hidden")} · ${esc(acc.region)}</div>
       <div class="cmp-rk${ranked?"":" q"}" style="color:${tierColor(s.tier)}">${ranked?crest(s.tier,"cmp-crest"):""}<span>${esc(rank)}</span></div>
       <div class="cmp-lp">${ranked&&s.lp!=null?esc(fmtN(s.lp)+" LP"):"&nbsp;"}</div>
     </div>`;
@@ -5482,8 +5482,13 @@ $("bShare").addEventListener("click",()=>{$("moreMenu").classList.add("hidden");
    menu turns it on; turning it off takes a click on the header's pill, so a
    stray key can never reveal anything mid-stream. */
 function streamerOn(){return !!cfg.streamer}
-function sens(html){return`<span class="sens">${html}</span>`}
-function nameOf(a){return a.label?esc(a.label):sens(esc(a.gameName||""))}
+/* Streamer mode blurred these, and the text was still on the page: a screen reader
+   read it out, and a blurred line is not always hard to make out. With it on, the
+   page doesn't have them: a word stands in. Your own labels stay, so the accounts
+   can still be told apart; the fields of a form you are editing stay blurred, as
+   they need the real value to be edited. */
+function sens(html,what){return streamerOn()?`<span class="sens-off">${esc(what||"Hidden")}</span>`:`<span class="sens">${html}</span>`}
+function nameOf(a){return a.label?esc(a.label):sens(esc(a.gameName||""),"Riot ID hidden")}
 function plainName(a){return a.label||(streamerOn()?"an unlabelled account":a.gameName||"")}
 function applyStreamer(){
   const on=streamerOn();
@@ -5724,7 +5729,7 @@ function noteBlockHTML(a,rev){
   // empty one is just a quiet line rather than a filled box.
   // capped on the card face; whole once Details is open
   const cap=!openInfo.has(a.id), facts=noteFactsHTML(a,true,cap);
-  if(a.notes||facts)return`<div class="c-notes${cap?" capped":""}" data-act="noteedit" title="Click to edit the note"><span class="k">Notes ${icon("pencil")}</span>${facts}${a.notes?`<div class="nt">${sens(esc(a.notes))}</div>`:""}</div>`;
+  if(a.notes||facts)return`<div class="c-notes${cap?" capped":""}" data-act="noteedit" title="Click to edit the note"><span class="k">Notes ${icon("pencil")}</span>${facts}${a.notes?`<div class="nt">${sens(esc(a.notes),"Notes hidden")}</div>`:""}</div>`;
   /* An empty note was two invitations, "Add a note" and "Honor, skins…", on nearly
      every card: twenty cards, forty prompts. It says nothing now, on a card or in an
      opened list row: Add note is in the ⋯ menu of both. */
@@ -5943,7 +5948,7 @@ function rowHTML(a,i){
         <span class="rw-nm" title="${esc(plainName(a))}"><span class="nm-t">${nameOf(a)}</span>${a.fav?` <span class="rw-star">${icon("star")}</span>`:""}${a.flagged?flagMark():""}${isLive(a)&&isFailed(a)?
           // the card's "Last check failed", on the row's first line so a phone shows it too
           `<span class="rw-failed" role="img" aria-label="Last check failed" title="${esc("Last check failed. "+failReason(s.note))}">${icon("alert")}<span class="rw-failed-t">Last check failed</span></span>`:""}</span>
-        <span class="rw-sub"><span class="rw-tag sens">${esc(a.gameName)}#${esc(a.tagLine)}</span>${(a.tags||[]).length?`<span class="rw-tags">${a.tags.slice(0,3).map(t=>`<i>${esc(t)}</i>`).join("")}</span>`:""}</span>
+        <span class="rw-sub"><span class="rw-tag">${sens(esc(a.gameName)+"#"+esc(a.tagLine),"Riot ID hidden")}</span>${(a.tags||[]).length?`<span class="rw-tags">${a.tags.slice(0,3).map(t=>`<i>${esc(t)}</i>`).join("")}</span>`:""}</span>
       </span>
       <span class="rw-spark">${sparkline(thisSeason(a.history),col)
         // Nothing to plot yet, so the slot offers the one thing that would change
@@ -6085,7 +6090,7 @@ function rowSumHTML(a){
   const rec=total>0?[w!=null?fmtN(w)+"W":"",l!=null?fmtN(l)+"L":""].filter(Boolean).join(" "):"";
   const ch=dead?"":lpChangeHTML(a);
   return `<div class="rw-sum"><div class="rw-sum-l">
-      <span class="rw-sum-id"><span class="sens">${esc(a.gameName)}#${esc(a.tagLine)}</span> · ${esc(a.region)}</span>
+      <span class="rw-sum-id">${sens(esc(a.gameName)+"#"+esc(a.tagLine),"Riot ID hidden")} · ${esc(a.region)}</span>
       ${rec?`<span class="rw-sum-wl">${esc(rec)}${wr!==null?` · <span class="wrv${wr>=50?" wr-good":""}">${wr}% WR</span>`:""}</span>`:""}
     </div>${ch?`<div class="c-deltas">${ch}</div>`:""}</div>${goalHTML(a)}`;
 }
@@ -6228,8 +6233,8 @@ function cardHTML(a,i){
       <div class="c-id">
         <!-- the name is ellipsised at the card's width, so the full one has to be
              available somewhere; hovering is the only place left for it -->
-        <div class="c-name"><span title="${esc(plainName(a))}"${a.label?"":' class="sens"'}>${esc(a.label||a.gameName)}</span>${a.flagged?flagMark():""}${a.status&&a.status!=="active"?`<span class="stchip" style="color:${st.color};background:${st.color}1f" title="${esc(st.label)}">${esc(st.short||st.label)}</span>`:""}</div>
-        <button class="rid" data-act="copyid" title="Copy Riot ID"><span class="sens">${esc(a.gameName)}<b>#${esc(a.tagLine)}</b></span></button>
+        <div class="c-name"><span title="${esc(plainName(a))}"${a.label?"":streamerOn()?' class="sens-off"':' class="sens"'}>${a.label?esc(a.label):streamerOn()?"Riot ID hidden":esc(a.gameName)}</span>${a.flagged?flagMark():""}${a.status&&a.status!=="active"?`<span class="stchip" style="color:${st.color};background:${st.color}1f" title="${esc(st.label)}">${esc(st.short||st.label)}</span>`:""}</div>
+        <button class="rid" data-act="copyid" title="Copy Riot ID">${sens(esc(a.gameName)+"<b>#"+esc(a.tagLine)+"</b>","Riot ID hidden")}</button>
       </div>
       <div class="c-chrome">
         <input type="checkbox" class="bulkchk" data-act="select" ${selected.has(a.id)?"checked":""} title="Select for bulk actions" aria-label="Select for bulk actions">
@@ -9093,7 +9098,7 @@ function renderPalette(){
         +`<span class="pal-pic"><b aria-hidden="true">${esc(initial)}</b>${url?`<img src="${esc(url)}" alt="" loading="lazy" data-ico>`:""}`
         +`${isRanked(a)?crest(s.tier):""}</span>`
         +`<span class="pal-t"><span class="pal-n">${nameOf(a)}</span>`
-        +`<span class="pal-s">${sens(esc(a.gameName)+"#"+esc(a.tagLine))} · ${esc(a.region)}</span></span>`
+        +`<span class="pal-s">${sens(esc(a.gameName)+"#"+esc(a.tagLine),"Riot ID hidden")} · ${esc(a.region)}</span></span>`
         +`<span class="pal-r${isRanked(a)?"":" q"}" style="color:${col}">${esc(isRanked(a)?shortRank(s)||"":isChecked(a)?(notPlaced(a)?"Not placed yet":"Unranked"):"Never checked")}</span>`
         +`</button>`;
     }else{

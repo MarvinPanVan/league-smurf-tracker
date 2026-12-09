@@ -1563,15 +1563,19 @@ test("Streamer mode: Riot IDs, logins, emails and notes are hidden on screen and
   assert.equal(cfg().streamer, true, "and it survives a reload mid-stream");
   assert.equal(doc.getElementById("streamerPill").classList.contains("hidden"), false, "the header says so");
   const css = [...doc.querySelectorAll("style")].map(s => s.textContent).join("\n");
-  assert.match(css, /body\.streamer :is\(\.sens,\.login \.val,\.c-notes textarea\)[^{]*\{filter:blur/);
-  assert.match(css, /body\.streamer :is\(#fName,#fTag,#fLogin,#fPass,#fEmail,#fNotes/, "the edit form too");
-  // every Riot ID sits inside something blurred
-  for (const id of ["1", "2"]) assert.ok(card(id).querySelector(".rid .sens").textContent.includes("Secret" + id));
+  // Blurred, the text was still on the page for a screen reader to read out. It isn't
+  // there now: a word stands in. A form being edited keeps the blur, needing the value.
+  assert.match(css, /body\.streamer :is\(#fName,#fTag,#fLogin,#fPass,#fEmail,#fNotes/, "the edit form stays blurred");
+  for (const id of ["1", "2"]) {
+    assert.equal(card(id).querySelector(".rid .sens-off").textContent, "Riot ID hidden");
+    assert.doesNotMatch(card(id).textContent, /Secret|TAG\d/, "no Riot ID anywhere on the card, to read or to hear");
+  }
   assert.equal(card("1").querySelector(".c-name").textContent.trim(), "Main", "a label you chose stays readable");
-  assert.ok(card("2").querySelector(".c-name .sens"), "a name that is only the Riot name is blurred");
-  assert.equal(card("1").querySelector(".c-name .sens"), null);
+  assert.equal(card("2").querySelector(".c-name .sens-off").textContent, "Riot ID hidden", "a name that is only the Riot name is not shown");
+  assert.equal(card("1").querySelector(".c-name .sens-off"), null);
   assert.doesNotMatch(card("2").querySelector(".c-name span").getAttribute("title"), /Secret2/, "and kept out of its tooltip");
-  assert.ok(card("1").querySelector(".c-notes .sens").textContent.includes("Elementalist"), "notes are blurred");
+  assert.equal(card("1").querySelector(".c-notes .sens-off").textContent, "Notes hidden");
+  assert.doesNotMatch(card("1").textContent, /Elementalist/, "the note isn't on the page");
   // messages carry no Riot ID either
   runScript(win, `commitStats("2", accounts.find(a => a.id === "2"), {found:true,tier:"GOLD",division:"I",lp:1,updatedAt:Date.now(),
     puuid:"${"q".repeat(78)}",riotId:{name:"NewSecret",tag:"NEW"}})`);
@@ -1583,7 +1587,8 @@ test("Streamer mode: Riot IDs, logins, emails and notes are hidden on screen and
   assert.doesNotMatch(win.__notes[0], /Secret/, "a tier-up notification names no Riot ID");
   // other views
   doc.querySelector('#density [data-density="list"]').click();
-  assert.ok(doc.querySelector('#grid [data-id="1"] .rw-tag.sens'), "the list's Riot ID column");
+  assert.equal(doc.querySelector('#grid [data-id="1"] .rw-tag .sens-off').textContent, "Riot ID hidden", "the list's Riot ID column");
+  assert.doesNotMatch(doc.getElementById("grid").textContent, /Secret|TAG\d/, "none anywhere in the list");
   doc.querySelector('#density [data-density="wall"]').click();
   assert.doesNotMatch(doc.querySelector('#grid .tile[data-id="2"]').getAttribute("title") || "", /Secret/, "the wall's tooltips");
   // H turns it on, never off; the pill turns it off
@@ -12628,6 +12633,26 @@ test("an empty vault offers Import existing accounts, which takes a backup or a 
   const pick = f => { Object.defineProperty(input, "files", { value: [f], configurable: true }); input.dispatchEvent(new win.Event("change")); };
   pick(new win.File(["{}"], "smurf-backup.json")); pick(new win.File(["a;b"], "accounts.csv"));
   assert.deepEqual([...win.__got].map(x => [...x]), [["backup", "smurf-backup.json"], ["csv", "accounts.csv"]]);
+});
+
+// Blurred text was still on the page in Streamer mode: a screen reader read it out
+test("Streamer mode leaves saved logins and Compare's Riot IDs off the page, and brings them back after", () => {
+  const acc = (id, extra) => Object.assign({ id, region: "EUW", gameName: "Hid" + id, tagLine: "T" + id, status: "active", tags: [], history: [],
+    stats: { found: true, tier: "GOLD", division: "I", lp: 1, wins: 1, losses: 1, updatedAt: Date.now() } }, extra);
+  const win = bootApp([acc("1", { label: "Main", login: "mylogin", password: "pw", email: "me@mail.gg", birthdate: "2001-02-03" }), acc("2", {})]);
+  const doc = win.document;
+  runScript(win, "setStreamer(true)");
+  doc.querySelector('.card[data-id="1"] [data-act="login"]').click();
+  const panel = () => doc.querySelector('.card[data-id="1"] .login');
+  assert.ok(panel(), "the saved login is open");
+  assert.doesNotMatch(panel().textContent, /mylogin|me@mail|2001|Feb/, "none of it on the page");
+  assert.ok(panel().querySelectorAll(".sens-off").length >= 3, "a word in its place");
+  win.startCompare("1"); win.startCompare("2");
+  assert.deepEqual([...doc.querySelectorAll("#cmpBody .cmp-id .sens-off")].map(e => e.textContent), ["Riot ID hidden", "Riot ID hidden"]);
+  assert.doesNotMatch(doc.getElementById("cmpBody").textContent, /Hid\d|T\d#/);
+  runScript(win, "closeAllPanels(); setStreamer(false)");
+  assert.match(panel().textContent, /mylogin/, "off again: the panel still open shows them as they were");
+  assert.match(doc.querySelector('.card[data-id="2"] .rid').textContent, /Hid2#T2/);
 });
 
 // The header carried two names and a slogan badge beside the rank emblems and buttons
