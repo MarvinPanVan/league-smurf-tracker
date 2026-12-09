@@ -7305,8 +7305,22 @@ test("compare is a versus screen: one row per fact, the better win rate lit", ()
   assert.equal(sides[0].querySelector(".cmp-rk").textContent, "Gold II");
   assert.equal(sides[1].querySelector(".cmp-lp").textContent, "5 LP");
   const rows = [...body.querySelectorAll(".cmp-row")];
+  // no Peak either: with one reading each, the best rank seen is the rank they have now
+  // (it read "Peak Gold II" beside a card saying Gold II)
   assert.deepEqual(rows.map(r => r.querySelector(".k").textContent),
-    ["Record", "Win rate", "Peak", "Level"], "WR trend and Last login: neither has one");
+    ["Record", "Win rate", "Level"], "WR trend, Last login and Peak: neither has one");
+  // a peak above the rank now is one, as on the card
+  const D = 864e5, now = Date.now();
+  const w2 = bootApp([
+    { id: "p1", region: "EUW", gameName: "Fell", tagLine: "A", status: "active",
+      stats: { found: true, tier: "GOLD", division: "II", lp: 20, wins: 10, losses: 8, updatedAt: now },
+      history: [{ t: now - 3 * D, tier: "PLATINUM", division: "IV", lp: 30 }, { t: now, tier: "GOLD", division: "II", lp: 20 }], tags: [] },
+    { id: "p2", region: "EUW", gameName: "Same", tagLine: "B", status: "active",
+      stats: { found: true, tier: "GOLD", division: "I", lp: 40, wins: 5, losses: 5, updatedAt: now }, history: [], tags: [] },
+  ]);
+  w2.startCompare("p1"); w2.startCompare("p2");
+  const peak = [...w2.document.querySelectorAll("#cmpBody .cmp-row")].find(r => r.querySelector(".k").textContent === "Peak");
+  assert.deepEqual([peak.children[0].textContent, peak.children[2].textContent], ["Platinum IV · 30 LP", ""], "the one that fell, and a blank for the one at its best");
   const wr = rows[1].children;
   assert.equal(wr[0].textContent, "56%");
   assert.equal(wr[2].textContent, "67%");
@@ -11244,7 +11258,7 @@ test("Compare says Last login, as the card does, and leaves what it doesn't know
   assert.deepEqual(rows["Record"], ["10W 8L", "4W"], "the half of a record that is known, no dash for the rest");
   assert.deepEqual(rows["Win rate"], ["56%", ""]);
   assert.deepEqual(rows["Level"], ["40", ""]);
-  assert.deepEqual(rows["Peak"], ["Gold II · 20 LP", ""]);
+  assert.equal(rows["Peak"], undefined, "Gold II now and never higher: no peak to show, as on the card");
   assert.equal(rows["WR trend"], undefined, "a fact neither has is no row at all");
   assert.doesNotMatch(win.document.getElementById("cmpBody").textContent, /—|never/, "no dash, no never");
 });

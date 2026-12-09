@@ -3811,7 +3811,9 @@ function renderCompare(){
     const s=acc.stats||{}, wl=winLoss(s), tr=wrTrend(acc), seen=openedAt(acc);
     return {
       record:[wl.w!=null?fmtN(wl.w)+"W":"",wl.l!=null?fmtN(wl.l)+"L":""].filter(Boolean).join(" "),
-      wr:wl.wr, peak:peakInfo(acc).peak||"", trend:tr?(tr.d>0?"+":"")+tr.d+" pp":"",
+      // only a peak above the rank it has now, as the card says it: an account
+      // imported from a spreadsheet, with one reading, had its current rank as "Peak"
+      wr:wl.wr, peak:(p=>p.peakV!=null?p.peak:"")(peakInfo(acc)), trend:tr?(tr.d>0?"+":"")+tr.d+" pp":"",
       login:seen?timeAgo(seen):"", level:s.level!=null?String(s.level):"",
     };
   };
